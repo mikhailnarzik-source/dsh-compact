@@ -279,11 +279,19 @@ test('единая система кнопок: 36/32, радиус 10, мягк
 
 test('адаптив: сетка auto-fit, перенос кнопок и длинных строк', () => {
   const { nodes } = renderDetail(loadedStates())
-  const grid = nodes.find((node) => node.props?.style?.display === 'grid')
+  const grid = nodes.find((node) => node.props?.className === 'dshcm-page-grid')
   assert.ok(grid, 'нет сетки полей')
   assert.equal(grid.props.style.gridTemplateColumns, 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))')
   assert.equal(grid.props.style.alignItems, 'stretch')
   assert.equal(grid.props.style.minWidth, 0)
+
+  // Карточки-секции на широком окне — в две колонки (№34): правая половина не пустая.
+  const cards = nodes.find((node) => node.props?.className === 'dshcm-page-cards')
+  assert.ok(cards, 'нет сетки карточек-секций')
+  assert.equal(cards.props.style.display, 'grid')
+  assert.equal(cards.props.style.gridTemplateColumns, 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))')
+  assert.equal(cards.props.style.alignItems, 'stretch')
+  assert.equal(cards.props.style.gap, 16)
 
   const headRight = nodes.find((node) => node.props?.className === 'dshcm-page-head-right')
   assert.ok(headRight, 'правая часть шапки переносится')
@@ -293,10 +301,35 @@ test('адаптив: сетка auto-fit, перенос кнопок и дли
   assert.ok(actions, 'строка кнопок переносится')
 
   assert.match(SOURCE, /overflowWrap: 'anywhere'/, 'у подсказок есть overflow-wrap:anywhere')
+  assert.match(SOURCE, /textAlign: 'justify'/, 'длинные абзацы выровнены по ширине')
   const css = pageCss(nodes)
   assert.match(css, /\.dshcm-page\{overflow-wrap:anywhere;[^}]*overflow-y:auto[^}]*\}/, 'корень страницы прокручивается')
   assert.match(css, /\.dshcm-page-actions\{[^}]*flex-wrap:wrap/)
   assert.match(css, /\.dshcm-page-actions\{[^}]*margin-top:auto/, 'футер прижат к низу')
+  assert.match(css, /\.dshcm-page-cards\{[^}]*grid-template-columns:repeat\(auto-fit/, 'карточки — auto-fit по ширине')
+  assert.match(css, /@media \(max-width: 900px\)/, 'адаптив 900 px на месте')
+  assert.match(css, /\.dshcm-page-cards\{grid-template-columns:1fr !important;\}/, 'на 900 px — одна колонка')
+  assert.match(css, /\.dshcm-page-subtitle\{text-align:justify;hyphens:auto;\}/, 'подзаголовок по ширине с переносами')
+})
+
+test('подсказки title у неочевидных действий', () => {
+  const { nodes } = renderDetail(loadedStates())
+  const titleOf = (predicate) => {
+    const node = nodes.find(predicate)
+    assert.ok(node, 'не найден элемент для проверки title')
+    return node.props.title
+  }
+  assert.equal(titleOf((node) => node.type === 'button' && node.props?.className === 'dshcm-page-refresh'), 't:refreshTitle')
+  assert.equal(titleOf((node) => node.type === 'select'), 't:sessionTitle')
+  assert.equal(titleOf((node) => node.type === 'input' && node.props?.type === 'number'), 't:budgetTitle')
+  assert.equal(titleOf((node) => node.type === 'input' && node.props?.type === 'checkbox'), 't:saveFileTitle')
+  assert.equal(titleOf((node) => node.type === 'button' && textsOf(node).includes('t:compress')), 't:compressTitle')
+  assert.equal(titleOf((node) => node.type === 'button' && textsOf(node).includes('t:copy')), 't:copyTitle')
+
+  const dictionaries = renderDetail().locales[0].dictionaries
+  for (const key of ['refreshTitle', 'sessionTitle', 'budgetTitle', 'saveFileTitle', 'compressTitle', 'copyTitle']) {
+    assert.ok(key in dictionaries.en && key in dictionaries.ru, `нет ключа подсказки ${key}`)
+  }
 })
 
 test('пустое состояние: иконка 32, текст и подсказка', () => {

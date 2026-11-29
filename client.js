@@ -72,6 +72,12 @@ window.__ModuleLoader__.load({
       errorNetwork: 'Host part did not respond: {message}',
       journal: 'Journal: {path}',
       refresh: 'Refresh',
+      refreshTitle: 'Refresh the session list and reset the previous summary',
+      sessionTitle: 'Choose a session to compact',
+      budgetTitle: 'Summary size in characters',
+      saveFileTitle: 'Save the summary to a file',
+      compressTitle: 'Build the summary of the selected session',
+      copyTitle: 'Copy the summary to the clipboard',
       settingsLabel: 'Parameters',
       statusIdle: 'Ready',
       statusReady: 'Summary ready',
@@ -108,6 +114,12 @@ window.__ModuleLoader__.load({
       errorNetwork: 'Host-часть не ответила: {message}',
       journal: 'Журнал: {path}',
       refresh: 'Обновить',
+      refreshTitle: 'Обновить список сессий и сбросить прошлую выжимку',
+      sessionTitle: 'Выберите сессию для сжатия',
+      budgetTitle: 'Размер выжимки в символах',
+      saveFileTitle: 'Сохранить выжимку в файл',
+      compressTitle: 'Построить выжимку выбранной сессии',
+      copyTitle: 'Скопировать выжимку в буфер обмена',
       settingsLabel: 'Параметры',
       statusIdle: 'Готово',
       statusReady: 'Выжимка готова',
@@ -272,6 +284,8 @@ window.__ModuleLoader__.load({
         WebkitLineClamp: 2,
         WebkitBoxOrient: 'vertical',
         overflow: 'hidden',
+        textAlign: 'justify',
+        hyphens: 'auto',
       },
       headRight: { display: 'inline-flex', alignItems: 'center', gap: 8, marginLeft: 'auto', flex: '0 0 auto', flexWrap: 'wrap', minWidth: 0 },
       refresh: { ...BTN.secondary, height: 32 },
@@ -297,9 +311,30 @@ window.__ModuleLoader__.load({
         alignItems: 'stretch',
         minWidth: 0,
       },
+      /**
+       * Карточки-секции страницы: на широком окне — две колонки (параметры и
+       * предпросмотр), на узком — одна. `auto-fit` сам схлопывает колонки;
+       * явное правило для 900 px нужно, чтобы карточки не спорили с сеткой полей.
+       */
+      cardsGrid: {
+        display: 'grid',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))',
+        gap: 16,
+        alignItems: 'stretch',
+        minWidth: 0,
+      },
       field: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 },
       label: { fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' },
       hint: { fontSize: 12, lineHeight: 1.5, color: 'var(--dsw-alias-label-tertiary)', overflowWrap: 'anywhere' },
+      /** Длинный абзац: по ширине, с переносами — правило п.5 гайда. */
+      paragraph: {
+        fontSize: 12,
+        lineHeight: 1.5,
+        color: 'var(--dsw-alias-label-tertiary)',
+        overflowWrap: 'anywhere',
+        textAlign: 'justify',
+        hyphens: 'auto',
+      },
       input: {
         boxSizing: 'border-box',
         width: '100%',
@@ -374,7 +409,9 @@ window.__ModuleLoader__.load({
       // Адаптив: длинные строки переносятся, кнопки — в строку по тексту.
       '.dshcm-page{overflow-wrap:anywhere;box-sizing:border-box;width:100%;min-width:0;min-height:0;max-height:100%;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;padding-bottom:40px;}',
       '.dshcm-page-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;margin-top:auto;}',
-      '@media (max-width: 900px){.dshcm-page{padding:20px 18px 36px !important;}.dshcm-page-grid{grid-template-columns:1fr !important;}}',
+      '.dshcm-page-subtitle{text-align:justify;hyphens:auto;}',
+      '.dshcm-page-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;align-items:stretch;min-width:0;}',
+      '@media (max-width: 900px){.dshcm-page{padding:20px 18px 36px !important;}.dshcm-page-grid{grid-template-columns:1fr !important;}.dshcm-page-cards{grid-template-columns:1fr !important;}}',
       '@media (max-width: 640px){.dshcm-page{padding:16px 14px 28px !important;}.dshcm-page-head{gap:10px;}.dshcm-page-head-right{flex:1 1 100%;margin-left:0;}}',
     ].join('\n')
 
@@ -447,7 +484,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Шапка страницы: квадрат с иконкой, заголовок, статус-чип и «Обновить». */
-    function PageHeader({ icon, title, subtitle, chipLabel, chipTone, refreshLabel, onRefresh, open, onToggle }) {
+    function PageHeader({ icon, title, subtitle, chipLabel, chipTone, refreshLabel, refreshTitle, onRefresh, open, onToggle }) {
       return h(
         'div',
         { className: 'dshcm-page-head', style: UI.head },
@@ -456,7 +493,7 @@ window.__ModuleLoader__.load({
           'div',
           { style: UI.headText },
           h('h1', { style: UI.title }, title),
-          subtitle !== '' ? h('p', { style: UI.subtitle }, subtitle) : null,
+          subtitle !== '' ? h('p', { className: 'dshcm-page-subtitle', style: UI.subtitle }, subtitle) : null,
         ),
         h(
           'div',
@@ -469,7 +506,14 @@ window.__ModuleLoader__.load({
           ),
           h(
             'button',
-            { type: 'button', className: 'dshcm-page-refresh', style: UI.refresh, onClick: onRefresh },
+            {
+              type: 'button',
+              className: 'dshcm-page-refresh',
+              style: UI.refresh,
+              title: refreshTitle,
+              'aria-label': refreshTitle,
+              onClick: onRefresh,
+            },
             refreshLabel,
           ),
           onToggle === undefined ? null : h(ToggleIcon, { open, onClick: onToggle }),
@@ -520,7 +564,7 @@ window.__ModuleLoader__.load({
         { style: UI.empty },
         h('span', { style: UI.emptyIcon }, icon),
         h('span', { style: UI.emptyText }, text),
-        hint === '' ? null : h('span', { style: UI.hint }, hint),
+        hint === '' ? null : h('span', { style: UI.paragraph }, hint),
       )
     }
 
@@ -673,6 +717,7 @@ window.__ModuleLoader__.load({
           className: 'dshcm-page-field',
           style: UI.select,
           value: selectedId,
+          title: t('sessionTitle'),
           onChange: (event) => {
             setSelectedId(event.target.value)
             setResult(null)
@@ -716,93 +761,116 @@ window.__ModuleLoader__.load({
             ? t('statusReady')
             : t('statusIdle')
 
-      const blocks = bare
-        ? []
-        : [
-            h('style', { key: 'page-css' }, PAGE_CSS),
-            h(PageHeader, {
-              key: 'page-head',
-              icon: '🗜️',
-              title: t('heading'),
-              subtitle: t('hint'),
-              chipLabel,
-              chipTone,
-              refreshLabel: t('refresh'),
-              onRefresh: refresh,
-              open,
-              onToggle: toggleOpen,
-            }),
-          ]
+      /**
+       * Шапка страницы: на странице плагина — заголовок плагина, в панели
+       * левого меню — короткое название и подзаголовок. Статус-чип и «Обновить»
+       * (32 px) есть в обоих режимах: это те же данные, что видны пользователю.
+       */
+      const pageHead = props?.head === false
+        ? null
+        : h(PageHeader, {
+            key: 'page-head',
+            icon: '🗜️',
+            title: bare ? t('title') : t('heading'),
+            subtitle: bare ? t('panelSubtitle') : t('hint'),
+            chipLabel,
+            chipTone,
+            refreshLabel: t('refresh'),
+            refreshTitle: t('refreshTitle'),
+            onRefresh: refresh,
+            open,
+            onToggle: bare ? undefined : toggleOpen,
+          })
+
+      const blocks = bare ? [] : [h('style', { key: 'page-css' }, PAGE_CSS)]
+      if (pageHead !== null) blocks.push(pageHead)
       blocks.push(
         error === '' ? null : h(Alert, { key: 'error', tone: 'error', text: error }),
         notice === '' ? null : h(Alert, { key: 'notice', tone: 'success', text: notice }),
       )
 
       if (open) {
+        // Две карточки-секции в сетке: при 1280 px — в две колонки, чтобы
+        // страница не была разрежена, на узком окне auto-fit даёт одну колонку.
         blocks.push(
           h(
-            SectionCard,
-            { key: 'params', title: t('settingsLabel') },
-            loading ? h('span', { style: UI.hint }, t('loading')) : null,
-            state !== null && state.zstd === false ? h(Alert, { tone: 'warn', text: t('noZstd') }) : null,
+            'div',
+            { key: 'cards', className: 'dshcm-page-cards', style: UI.cardsGrid },
             h(
-              'div',
-              { className: 'dshcm-page-grid', style: UI.grid },
+              SectionCard,
+              { key: 'params', title: t('settingsLabel') },
+              loading ? h('span', { style: UI.hint }, t('loading')) : null,
+              state !== null && state.zstd === false ? h(Alert, { tone: 'warn', text: t('noZstd') }) : null,
               h(
                 'div',
-                { style: UI.field },
-                h('span', { style: UI.label }, t('sessionLabel')),
-                !loading && sessions.length === 0
-                  ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') })
-                  : sessionSelect,
-                journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
+                { className: 'dshcm-page-grid', style: UI.grid },
+                h(
+                  'div',
+                  { style: UI.field },
+                  h('span', { style: UI.label }, t('sessionLabel')),
+                  !loading && sessions.length === 0
+                    ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') })
+                    : sessionSelect,
+                  journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
+                ),
+                h(
+                  'div',
+                  { style: UI.field },
+                  h('span', { style: UI.label }, t('budgetLabel')),
+                  h('input', {
+                    className: 'dshcm-page-field',
+                    style: UI.input,
+                    type: 'number',
+                    min: minBudget,
+                    max: maxBudget,
+                    step: 500,
+                    value: budget,
+                    title: t('budgetTitle'),
+                    onChange: (event) => setBudget(event.target.value),
+                  }),
+                  h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
+                ),
               ),
               h(
-                'div',
-                { style: UI.field },
-                h('span', { style: UI.label }, t('budgetLabel')),
+                'label',
+                { style: UI.checkboxRow, title: t('saveFileTitle') },
                 h('input', {
-                  className: 'dshcm-page-field',
-                  style: UI.input,
-                  type: 'number',
-                  min: minBudget,
-                  max: maxBudget,
-                  step: 500,
-                  value: budget,
-                  onChange: (event) => setBudget(event.target.value),
+                  type: 'checkbox',
+                  checked: saveFile,
+                  title: t('saveFileTitle'),
+                  onChange: (event) => setSaveFile(event.target.checked),
                 }),
-                h('span', { style: UI.hint }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
+                h('span', null, t('saveLabel')),
               ),
             ),
             h(
-              'label',
-              { style: UI.checkboxRow },
-              h('input', { type: 'checkbox', checked: saveFile, onChange: (event) => setSaveFile(event.target.checked) }),
-              h('span', null, t('saveLabel')),
-            ),
-          ),
-          h(
-            SectionCard,
-            { key: 'result', title: t('resultLabel') },
-            h(
-              'div',
-              { className: 'dshcm-page-actions' },
+              SectionCard,
+              { key: 'result', title: t('resultLabel') },
               h(
-                'button',
-                {
-                  className: 'dshcm-page-primary',
-                  style: UI.primary,
-                  onClick: () => void compress(),
-                  disabled: busy || sessions.length === 0,
-                },
-                busy ? t('compressing') : t('compress'),
+                'div',
+                { className: 'dshcm-page-actions' },
+                h(
+                  'button',
+                  {
+                    className: 'dshcm-page-primary',
+                    style: UI.primary,
+                    onClick: () => void compress(),
+                    disabled: busy || sessions.length === 0,
+                    title: t('compressTitle'),
+                  },
+                  busy ? t('compressing') : t('compress'),
+                ),
+                result === null
+                  ? null
+                  : h(
+                      'button',
+                      { className: 'dshcm-page-button', style: UI.secondary, onClick: () => void copy(), title: t('copyTitle') },
+                      t('copy'),
+                    ),
               ),
-              result === null
-                ? null
-                : h('button', { className: 'dshcm-page-button', style: UI.secondary, onClick: () => void copy() }, t('copy')),
+              counters,
+              h('pre', { style: UI.pre }, result === null ? t('resultEmpty') : String(result.markdown ?? '')),
             ),
-            counters,
-            h('pre', { style: UI.pre }, result === null ? t('resultEmpty') : String(result.markdown ?? '')),
           ),
         )
       }
@@ -816,21 +884,6 @@ window.__ModuleLoader__.load({
       )
     }
 
-    /** Заголовок панели: эмодзи-иконка, название плагина и короткий подзаголовок. */
-    function PanelHeader() {
-      return h(
-        'div',
-        { className: 'dshcm-panel-head', style: UI.head },
-        h('span', { style: UI.icon, 'aria-hidden': 'true' }, PANEL_EMOJI),
-        h(
-          'div',
-          { style: UI.headText },
-          h('h1', { style: UI.title }, translate('title')),
-          h('p', { style: UI.subtitle }, translate('panelSubtitle')),
-        ),
-      )
-    }
-
     /**
      * Главная панель плагина: та же страница настроек в центрированной колонке
      * (maxWidth 960), но без страницы плагин-менеджера — только шапка плагина и
@@ -841,7 +894,6 @@ window.__ModuleLoader__.load({
         'section',
         { className: 'dshcm-page', style: UI.page, 'aria-label': translate('title'), 'data-dsh-panel': PANEL_ID },
         h('style', { key: 'page-css' }, PAGE_CSS),
-        h(PanelHeader, { key: 'panel-head' }),
         h(CompactCard, { key: 'settings', bare: true }),
       )
     }

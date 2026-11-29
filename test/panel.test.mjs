@@ -198,6 +198,29 @@ test('main-панель: ключ plugin-compact, шапка и настройк
     'нет сетки настроек',
   )
 
+  // №34: в шапке панели — статус-чип и «Обновить» 32 px, а карточки идут в сетке.
+  const chip = tree.nodes.find((node) => node.props?.['data-dsh-compact-chip'] === 'status')
+  assert.ok(chip, 'в шапке панели нет статус-чипа')
+  assert.equal(chip.props.style.height, 32)
+  assert.equal(chip.props.style.borderRadius, 10)
+  assert.equal(chip.props.role, 'status')
+  const refresh = tree.nodes.find(
+    (node) => node.type === 'button' && typeof node.props?.className === 'string'
+      && node.props.className.includes('dshcm-page-refresh'),
+  )
+  assert.ok(refresh, 'в шапке панели нет кнопки «Обновить»')
+  assert.deepEqual(textsOf(refresh), ['t:refresh'])
+  assert.equal(refresh.props.style.height, 32)
+  assert.equal(refresh.props.style.borderRadius, 10)
+  assert.equal(refresh.props.title, 't:refreshTitle', 'у «Обновить» есть подсказка')
+  assert.equal(typeof refresh.props.onClick, 'function')
+  const cards = tree.nodes.find((node) => node.props?.className === 'dshcm-page-cards')
+  assert.ok(cards, 'карточки панели не собраны в сетку')
+  assert.equal(cards.props.style.display, 'grid')
+  assert.equal(cards.props.style.gridTemplateColumns, 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))')
+  // Свёрнутый шеврон в панели не нужен: открывать/сворачивать нечего.
+  assert.equal(tree.nodes.some((node) => node.props?.className === 'dshcm-page-icon'), false)
+
   // Никаких блоков страницы плагин-менеджера: описания и источника.
   const allText = tree.texts.join(' ')
   for (const word of ['Описание', 'Источник', 'Description', 'Source']) {
