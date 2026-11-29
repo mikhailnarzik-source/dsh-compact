@@ -23,7 +23,23 @@ window.__ModuleLoader__.load({
     const NS = 'dshCompact'
     const STATE_PATH = '/api/dsh-compact/state'
     const PREVIEW_PATH = '/api/dsh-compact/preview'
+    const DIGEST_PATH = '/api/dsh-compact/digest'
+    const EXPORT_PATH = '/api/dsh-compact/export'
+    const DISK_PATH = '/api/dsh-compact/disk'
     const DEFAULT_BUDGET = 6000
+    /** Страницы плагина: вкладки одной страницы, у каждой свой результат. */
+    const TABS = [
+      { key: 'compress', labelKey: 'tabCompress', titleKey: 'tabCompressTitle', icon: '🗜️' },
+      { key: 'digest', labelKey: 'tabDigest', titleKey: 'tabDigestTitle', icon: '🗓️' },
+      { key: 'export', labelKey: 'tabExport', titleKey: 'tabExportTitle', icon: '📄' },
+      { key: 'disk', labelKey: 'tabDisk', titleKey: 'tabDiskTitle', icon: '💽' },
+    ]
+    /** Периоды дайджеста: те же ключи, что принимает host-часть. */
+    const PERIODS = [
+      { key: 'today', labelKey: 'periodToday', titleKey: 'periodTodayTitle' },
+      { key: 'yesterday', labelKey: 'periodYesterday', titleKey: 'periodYesterdayTitle' },
+      { key: '7d', labelKey: 'periodWeek', titleKey: 'periodWeekTitle' },
+    ]
     /**
      * Панель в левой панели: ключ `main` и id строки `sidebar.panellist`
      * совпадают (`plugin-compact`) — хост открывает страницу по этому id.
@@ -47,6 +63,9 @@ window.__ModuleLoader__.load({
       panelSubtitle: 'Compress a long dialog locally.',
       heading: 'Dialog compaction',
       hint: 'Builds a short extractive summary of a session log — locally, without a neural network and without network requests.',
+      hintDigest: 'Digest: sessions of the period with their outcomes, spending and subagents — locally, without network.',
+      hintExport: 'Full Markdown export of a session: messages, outcomes, attachments and files.',
+      hintDisk: 'Disk hygiene: sizes of the sync mirror, quarantine, sessions, attachments and backups. Read-only.',
       open: 'Open',
       collapse: 'Collapse',
       sessionLabel: 'Session',
@@ -82,13 +101,85 @@ window.__ModuleLoader__.load({
       statusIdle: 'Ready',
       statusReady: 'Summary ready',
       statusError: 'Error',
+      statusBusy: 'Working…',
       sessionsEmptyHint: 'Run a session and it appears in the list.',
+      tabsLabel: 'Sections',
+      tabCompress: 'Compact',
+      tabDigest: 'Digest',
+      tabExport: 'Export',
+      tabDisk: 'Disk',
+      tabCompressTitle: 'Compact one session into a short summary',
+      tabDigestTitle: 'Sessions and spending for a period',
+      tabExportTitle: 'Full session export to Markdown',
+      tabDiskTitle: 'Disk usage report (read-only)',
+      periodLabel: 'Period',
+      periodToday: 'Today',
+      periodTodayTitle: 'Digest for today',
+      periodYesterday: 'Yesterday',
+      periodYesterdayTitle: 'Digest for yesterday',
+      periodWeek: '7 days',
+      periodWeekTitle: 'Digest for the last 7 days',
+      digestBuild: 'Build digest',
+      digestBuilding: 'Building…',
+      digestLabel: 'Digest',
+      digestEmpty: 'Choose a period and press “Build digest”.',
+      digestCopyTitle: 'Copy the digest as Markdown',
+      digestCopied: 'Digest copied to the clipboard',
+      digestError: 'Could not build the digest',
+      digestBuildTitle: 'Collect sessions, spend and subagents for the period',
+      digestSessions: 'Sessions',
+      digestSubagents: 'Subagents',
+      digestSpend: 'Spending',
+      digestDuration: 'Active time',
+      digestSource: 'Spend from the dsh-expenses archive, read-only.',
+      digestSourceSessions: 'Sessions that were active during the period.',
+      digestSourceSummary: 'Outcome lines taken from the local compact summary.',
+      digestSourceSpend: 'Spending from the dsh-expenses archive — read-only.',
+      digestSourceSubagents: 'Subagent sessions are counted separately.',
+      statusReadyDigest: 'Digest ready',
+      statusReadyExport: 'Export ready',
+      statusReadyDisk: 'Report ready',
+      exportLabel: 'Session export',
+      exportResultLabel: 'Export preview',
+      exportHint: 'Full Markdown: title, date, messages, summaries and attachment names. Download the file or copy it.',
+      exportBuild: 'Build Markdown',
+      exportBuilding: 'Building…',
+      exportEmpty: 'Choose a session and press “Build Markdown”.',
+      exportDownload: 'Download .md',
+      exportDownloadTitle: 'Download the session Markdown file',
+      exportCopyTitle: 'Copy the full session Markdown',
+      exportCopied: 'Export copied to the clipboard',
+      exportDownloaded: 'Markdown file saved via the browser',
+      exportSize: '{chars} characters · {bytes}',
+      exportTruncated: 'Export shortened: {shown} of {total} messages shown.',
+      exportBuildTitle: 'Collect the full session Markdown',
+      exportError: 'Could not build the export',
+      diskLabel: 'Disk hygiene',
+      diskBuild: 'Refresh report',
+      diskBuilding: 'Counting…',
+      diskHint: 'The report only reads sizes: nothing is deleted or moved.',
+      diskEmpty: 'Press “Refresh report” to measure the occupied space.',
+      diskTotal: 'Total',
+      diskAreas: 'Areas',
+      diskTop: 'Top 10 largest files',
+      diskRecommendations: 'Recommendations',
+      diskReadonly: 'read-only',
+      diskFiles: '{count} files',
+      diskFilesTotal: 'Files',
+      diskMissing: 'missing',
+      diskGenerated: 'Report from {time}',
+      diskTopEmpty: 'No large files found.',
+      diskError: 'Could not build the disk report',
+      diskNoAreas: 'Nothing measured yet.',
     }
     const ru = {
       title: 'Сжатие диалога',
       panelSubtitle: 'Локальное сжатие длинного диалога.',
       heading: 'Сжатие диалога',
       hint: 'Строит короткую выжимку журнала сессии — локально, без нейросети и без сетевых запросов.',
+      hintDigest: 'Дайджест дня: сессии периода с итогами, тратами и субагентами — локально, без сети.',
+      hintExport: 'Полный экспорт сессии в Markdown: сообщения, итоги, вложения и файлы.',
+      hintDisk: 'Гигиена диска: размеры зеркала, карантина, сессий, вложений и бэкапов. Только чтение.',
       open: 'Открыть',
       collapse: 'Свернуть',
       sessionLabel: 'Сессия',
@@ -124,7 +215,76 @@ window.__ModuleLoader__.load({
       statusIdle: 'Готово',
       statusReady: 'Выжимка готова',
       statusError: 'Ошибка',
+      statusBusy: 'Считаю…',
       sessionsEmptyHint: 'Запустите сессию — она появится в списке.',
+      tabsLabel: 'Разделы',
+      tabCompress: 'Сжатие',
+      tabDigest: 'Дайджест',
+      tabExport: 'Экспорт',
+      tabDisk: 'Диск',
+      tabCompressTitle: 'Сжать выбранную сессию в короткую выжимку',
+      tabDigestTitle: 'Сводка по сессиям и тратам за период',
+      tabExportTitle: 'Полный экспорт сессии в Markdown',
+      tabDiskTitle: 'Отчёт по занятому месту (только чтение)',
+      periodLabel: 'Период',
+      periodToday: 'Сегодня',
+      periodTodayTitle: 'Дайджест за сегодня',
+      periodYesterday: 'Вчера',
+      periodYesterdayTitle: 'Дайджест за вчера',
+      periodWeek: '7 дней',
+      periodWeekTitle: 'Дайджест за последние 7 дней',
+      digestBuild: 'Собрать дайджест',
+      digestBuilding: 'Собираю…',
+      digestLabel: 'Дайджест',
+      digestEmpty: 'Выберите период и нажмите «Собрать дайджест».',
+      digestCopyTitle: 'Скопировать дайджест в Markdown',
+      digestCopied: 'Дайджест скопирован в буфер обмена',
+      digestError: 'Не удалось собрать дайджест',
+      digestBuildTitle: 'Собрать сессии, траты и субагентов за период',
+      digestSessions: 'Сессии',
+      digestSubagents: 'Субагенты',
+      digestSpend: 'Траты',
+      digestDuration: 'В работе',
+      digestSource: 'Траты — из архива dsh-expenses, только чтение.',
+      digestSourceSessions: 'Сессии, активные в выбранном периоде.',
+      digestSourceSummary: 'Итоги берутся из локальной выжимки dsh-compact.',
+      digestSourceSpend: 'Траты — из архива dsh-expenses, только чтение.',
+      digestSourceSubagents: 'Сессии субагентов считаются отдельной цифрой.',
+      statusReadyDigest: 'Дайджест готов',
+      statusReadyExport: 'Экспорт готов',
+      statusReadyDisk: 'Отчёт готов',
+      exportLabel: 'Экспорт сессии',
+      exportResultLabel: 'Предпросмотр экспорта',
+      exportHint: 'Полный Markdown: заголовок, дата, сообщения, итоги и имена вложений. Файл можно скачать или скопировать.',
+      exportBuild: 'Собрать Markdown',
+      exportBuilding: 'Собираю…',
+      exportEmpty: 'Выберите сессию и нажмите «Собрать Markdown».',
+      exportDownload: 'Скачать .md',
+      exportDownloadTitle: 'Скачать Markdown-файл сессии',
+      exportCopyTitle: 'Скопировать полный Markdown сессии',
+      exportCopied: 'Экспорт скопирован в буфер обмена',
+      exportDownloaded: 'Markdown-файл сохранён браузером',
+      exportSize: '{chars} символов · {bytes}',
+      exportTruncated: 'Экспорт сокращён: показаны {shown} из {total} сообщений.',
+      exportBuildTitle: 'Собрать полный Markdown сессии',
+      exportError: 'Не удалось собрать экспорт',
+      diskLabel: 'Гигиена диска',
+      diskBuild: 'Обновить отчёт',
+      diskBuilding: 'Считаю…',
+      diskHint: 'Отчёт только читает размеры: ничего не удаляется и не перемещается.',
+      diskEmpty: 'Нажмите «Обновить отчёт», чтобы посчитать занятое место.',
+      diskTotal: 'Всего',
+      diskAreas: 'Области',
+      diskTop: 'Топ-10 крупнейших файлов',
+      diskRecommendations: 'Рекомендации',
+      diskReadonly: 'только чтение',
+      diskFiles: '{count} файлов',
+      diskFilesTotal: 'Файлов',
+      diskMissing: 'нет',
+      diskGenerated: 'Отчёт от {time}',
+      diskTopEmpty: 'Крупных файлов не найдено.',
+      diskError: 'Не удалось собрать отчёт по диску',
+      diskNoAreas: 'Пока ничего не посчитано.',
     }
 
     /**
@@ -393,6 +553,37 @@ window.__ModuleLoader__.load({
       },
       emptyIcon: { fontSize: 32, lineHeight: 1 },
       emptyText: { fontSize: 12.5, lineHeight: 1.5, color: 'var(--dsw-alias-label-tertiary)' },
+      /** Вкладки-страницы: чипы 32/10, выбранная — мягкая заливка brand. */
+      tabs: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 },
+      tab: {
+        ...BTN.secondary,
+        height: 32,
+        padding: '0 12px',
+        gap: 6,
+      },
+      tabActive: {
+        ...BTN.primary,
+        height: 32,
+        padding: '0 12px',
+        gap: 6,
+      },
+      /** Строка области в отчёте по диску: имя, объём и полоса доли. */
+      areaList: { display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0 },
+      areaRow: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 },
+      areaHead: { display: 'flex', alignItems: 'baseline', gap: 8, minWidth: 0, flexWrap: 'wrap' },
+      areaName: { fontSize: 12.5, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', minWidth: 0, overflowWrap: 'anywhere' },
+      areaBytes: { marginLeft: 'auto', fontSize: 12.5, fontWeight: 600, color: 'var(--dsw-alias-label-primary)', whiteSpace: 'nowrap' },
+      barTrack: {
+        width: '100%',
+        height: 6,
+        borderRadius: 3,
+        background: 'color-mix(in srgb, var(--dsw-alias-label-primary) 10%, transparent)',
+        overflow: 'hidden',
+      },
+      barFill: { height: '100%', borderRadius: 3, background: 'var(--dsw-alias-brand-primary)', minWidth: 2 },
+      list: { margin: 0, paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 },
+      listItem: { fontSize: 12.5, lineHeight: 1.5, color: 'var(--dsw-alias-label-secondary)', overflowWrap: 'anywhere', textAlign: 'justify', hyphens: 'auto' },
+      metricValue: { fontWeight: 600, color: 'var(--dsw-alias-label-primary)' },
     }
 
     /** CSS, который нельзя задать inline: наведение, фокус, disabled и адаптив. */
@@ -412,7 +603,15 @@ window.__ModuleLoader__.load({
       '.dshcm-page-subtitle{text-align:justify;hyphens:auto;}',
       '.dshcm-page-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;align-items:stretch;min-width:0;}',
       '@media (max-width: 900px){.dshcm-page{padding:20px 18px 36px !important;}.dshcm-page-grid{grid-template-columns:1fr !important;}.dshcm-page-cards{grid-template-columns:1fr !important;}}',
-      '@media (max-width: 640px){.dshcm-page{padding:16px 14px 28px !important;}.dshcm-page-head{gap:10px;}.dshcm-page-head-right{flex:1 1 100%;margin-left:0;}}',
+      '@media (max-width: 640px){.dshcm-page{padding:16px 14px 28px !important;}.dshcm-page-head{gap:10px;}.dshcm-page-head-right{flex:1 1 100% !important;margin-left:0 !important;}}',
+      // Вкладки: как кнопки, hover и фокус — из общей системы плагина.
+      '.dshcm-page-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%;}',
+      '.dshcm-page-tab{flex:0 0 auto;min-width:0;}',
+      '.dshcm-page-tab:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover) !important;}',
+      '.dshcm-page-tab-active:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent) !important;}',
+      '.dshcm-page-tab:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent);outline-offset:1px;}',
+      '.dshcm-page-tab:disabled{opacity:.55;cursor:default;}',
+      '@media (max-width: 480px){.dshcm-page-tabs{flex-wrap:wrap;}.dshcm-page-tab{flex:1 1 auto;}}',
     ].join('\n')
 
     let translate = (key) => key
@@ -426,6 +625,68 @@ window.__ModuleLoader__.load({
       if (!(before > 0)) return ''
       const percent = Math.max(0, Math.round((1 - after / before) * 100))
       return `${percent}`
+    }
+
+    /** Размер в человеческом виде: те же единицы, что в Markdown-отчётах host. */
+    function sizeText(value) {
+      const bytes = Number(value)
+      if (!Number.isFinite(bytes) || bytes <= 0) return '0 Б'
+      const units = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ']
+      let size = bytes
+      let unit = 0
+      while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024
+        unit += 1
+      }
+      const digits = unit === 0 || size >= 100 ? 0 : 1
+      return `${String(size.toFixed(digits)).replace('.0', '').replace('.', ',')} ${units[unit]}`
+    }
+
+    /** Длительность: `2 ч 12 мин`, `45 мин`, `12 с`. */
+    function durationText(value) {
+      const ms = Math.max(0, Number(value) || 0)
+      if (ms < 1000) return '—'
+      const seconds = Math.round(ms / 1000)
+      if (seconds < 60) return `${seconds} с`
+      const minutes = Math.round(seconds / 60)
+      if (minutes < 60) return `${minutes} мин`
+      const hours = Math.floor(minutes / 60)
+      const rest = minutes % 60
+      return rest === 0 ? `${hours} ч` : `${hours} ч ${rest} мин`
+    }
+
+    /** Деньги: `$0,42`, для малых сумм — четыре знака. */
+    function moneyText(value) {
+      const number = Number(value) || 0
+      const digits = number !== 0 && Math.abs(number) < 0.01 ? 4 : 2
+      const text = number.toFixed(digits).replace(/0+$/, '').replace(/\.$/, '').replace('.', ',')
+      return `$${text === '' ? '0' : text}`
+    }
+
+    /** Число с пробелами в разрядах: `2 343`. */
+    function countText(value) {
+      const number = Math.max(0, Math.round(Number(value) || 0))
+      return String(number).replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
+    }
+
+    /** Скачать Markdown средствами браузера: без записи на диск host-частью. */
+    function downloadMarkdown(fileName, markdown) {
+      try {
+        if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') return false
+        const blob = new Blob([String(markdown ?? '')], { type: 'text/markdown;charset=utf-8' })
+        const url = URL.createObjectURL(blob)
+        const anchor = document.createElement('a')
+        anchor.href = url
+        anchor.download = typeof fileName === 'string' && fileName !== '' ? fileName : 'session.md'
+        anchor.rel = 'noopener'
+        document.body.appendChild(anchor)
+        anchor.click()
+        anchor.remove()
+        setTimeout(() => URL.revokeObjectURL(url), 1000)
+        return true
+      } catch {
+        return false
+      }
     }
 
     async function post(path, payload) {
@@ -622,6 +883,16 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState('')
       const [notice, setNotice] = React.useState('')
+      // Новые страницы: состояния добавляются в конец, чтобы порядок хуков
+      // старых тестов и панели не менялся.
+      const [tab, setTab] = React.useState('compress')
+      const [digestPeriod, setDigestPeriod] = React.useState('today')
+      const [digestResult, setDigestResult] = React.useState(null)
+      const [digestBusy, setDigestBusy] = React.useState(false)
+      const [exportResult, setExportResult] = React.useState(null)
+      const [exportBusy, setExportBusy] = React.useState(false)
+      const [diskReport, setDiskReport] = React.useState(null)
+      const [diskBusy, setDiskBusy] = React.useState(false)
 
       React.useEffect(() => {
         if (!open || state !== null) return undefined
@@ -693,6 +964,99 @@ window.__ModuleLoader__.load({
         }
       }
 
+      /** Копирование для новых страниц: текст и ключ успешной подписи. */
+      const copyText = async (text, successKey) => {
+        try {
+          await navigator.clipboard.writeText(String(text ?? ''))
+          setNotice(t(successKey))
+        } catch {
+          setNotice('')
+        }
+      }
+
+      /** «Собрать дайджест»: период уходит на host, ответ — тот же Markdown. */
+      const buildDigest = async () => {
+        if (digestBusy) return
+        setDigestBusy(true)
+        setError('')
+        setNotice('')
+        try {
+          const payload = await post(DIGEST_PATH, { period: digestPeriod })
+          if (payload === null || payload.ok !== true) {
+            throw new Error(typeof payload?.message === 'string' ? payload.message : t('digestError'))
+          }
+          setDigestResult(payload)
+        } catch (caught) {
+          setDigestResult(null)
+          setError(describeError(caught))
+        } finally {
+          setDigestBusy(false)
+        }
+      }
+
+      /** «Собрать Markdown»: полный экспорт выбранной сессии. */
+      const buildExport = async () => {
+        if (exportBusy) return
+        setExportBusy(true)
+        setError('')
+        setNotice('')
+        try {
+          const payload = await post(EXPORT_PATH, { sessionId: selectedId })
+          if (payload === null || payload.ok !== true) {
+            throw new Error(typeof payload?.message === 'string' ? payload.message : t('exportError'))
+          }
+          setExportResult(payload)
+        } catch (caught) {
+          setExportResult(null)
+          setError(describeError(caught))
+        } finally {
+          setExportBusy(false)
+        }
+      }
+
+      /** «Скачать .md»: файл собирает браузер, host на диск не пишет. */
+      const downloadExport = () => {
+        if (exportResult === null) return
+        const saved = downloadMarkdown(exportResult.fileName, exportResult.markdown)
+        setNotice(saved ? t('exportDownloaded') : '')
+      }
+
+      /** «Обновить отчёт»: read-only сканирование областей на host. */
+      const loadDisk = async () => {
+        if (diskBusy) return
+        setDiskBusy(true)
+        setError('')
+        setNotice('')
+        try {
+          const payload = await post(DISK_PATH, {})
+          if (payload === null || payload.ok !== true) {
+            throw new Error(typeof payload?.message === 'string' ? payload.message : t('diskError'))
+          }
+          setDiskReport(payload)
+        } catch (caught) {
+          setDiskReport(null)
+          setError(describeError(caught))
+        } finally {
+          setDiskBusy(false)
+        }
+      }
+
+      /** Смена вкладки: прошлые ошибки и подсказки не переезжают на новую. */
+      const selectTab = (next) => {
+        if (next === tab) return
+        setTab(next)
+        setError('')
+        setNotice('')
+      }
+
+      // Отчёт по диску считается при первом открытии вкладки: это сотни тысяч
+      // файлов, поэтому без явного нажатия его не трогаем.
+      React.useEffect(() => {
+        if (!open || tab !== 'disk' || diskReport !== null || diskBusy) return undefined
+        void loadDisk()
+        return undefined
+      }, [open, tab, diskReport, diskBusy])
+
       const toggleOpen = () => {
         if (open) {
           setOpen(false)
@@ -703,13 +1067,31 @@ window.__ModuleLoader__.load({
         }
       }
 
-      /** «Обновить» в шапке: перечитать список сессий и сбросить прошлую выжимку. */
+      /** «Обновить» в шапке: перечитать список сессий и сбросить все результаты. */
       const refresh = () => {
         setState(null)
         setResult(null)
+        setDigestResult(null)
+        setExportResult(null)
+        setDiskReport(null)
         setError('')
         setNotice('')
       }
+
+      /** Выбор сессии: общий для «Сжатия» и «Экспорта», чистит оба результата. */
+      const chooseSession = (id) => {
+        setSelectedId(id)
+        setResult(null)
+        setExportResult(null)
+        setNotice('')
+        setError('')
+      }
+
+      const sessionOptions = sessions.map((session) => h(
+        'option',
+        { key: session.id, value: session.id },
+        `${sessionLabel(session, t)}${session.root === false ? ' (subagent)' : ''}`,
+      ))
 
       const sessionSelect = h(
         'select',
@@ -718,18 +1100,9 @@ window.__ModuleLoader__.load({
           style: UI.select,
           value: selectedId,
           title: t('sessionTitle'),
-          onChange: (event) => {
-            setSelectedId(event.target.value)
-            setResult(null)
-            setNotice('')
-            setError('')
-          },
+          onChange: (event) => chooseSession(event.target.value),
         },
-        ...sessions.map((session) => h(
-          'option',
-          { key: session.id, value: session.id },
-          `${sessionLabel(session, t)}${session.root === false ? ' (subagent)' : ''}`,
-        )),
+        ...sessionOptions,
       )
 
       const counters = result === null
@@ -745,20 +1118,52 @@ window.__ModuleLoader__.load({
             ),
           )
 
-      // Статус в шапке: ошибка, загрузка, готовая выжимка или ожидание.
+      /** Метрика дайджеста: подпись и значение в одном чипе. */
+      const metricChip = (key, label, value, tone) => h(
+        'span',
+        { key, className: 'dshcm-page-badge', style: chipStyle(tone), 'data-dsh-compact-chip': key },
+        h('span', { style: CHIP_DOT }),
+        h('span', null, `${label}: `),
+        h('span', { style: UI.metricValue }, value),
+      )
+
+      // Активная вкладка задаёт статус в шапке и занятость кнопок.
+      const activeBusy = tab === 'digest'
+        ? digestBusy
+        : tab === 'export'
+          ? exportBusy
+          : tab === 'disk'
+            ? diskBusy
+            : busy
+      const activeDone = tab === 'digest'
+        ? digestResult !== null
+        : tab === 'export'
+          ? exportResult !== null
+          : tab === 'disk'
+            ? diskReport !== null
+            : result !== null
+
+      // Статус в шапке: ошибка, загрузка, готовый результат или ожидание.
       const chipTone = error !== ''
         ? 'error'
-        : loading
+        : loading || activeBusy
           ? 'warn'
-          : result !== null
+          : activeDone
             ? 'ok'
             : 'muted'
+      const readyLabel = tab === 'digest'
+        ? t('statusReadyDigest')
+        : tab === 'export'
+          ? t('statusReadyExport')
+          : tab === 'disk'
+            ? t('statusReadyDisk')
+            : t('statusReady')
       const chipLabel = error !== ''
         ? t('statusError')
-        : loading
-          ? t('loading')
-          : result !== null
-            ? t('statusReady')
+        : loading || activeBusy
+          ? (loading ? t('loading') : t('statusBusy'))
+          : activeDone
+            ? readyLabel
             : t('statusIdle')
 
       /**
@@ -772,7 +1177,15 @@ window.__ModuleLoader__.load({
             key: 'page-head',
             icon: '🗜️',
             title: bare ? t('title') : t('heading'),
-            subtitle: bare ? t('panelSubtitle') : t('hint'),
+            subtitle: bare
+              ? t('panelSubtitle')
+              : tab === 'digest'
+                ? t('hintDigest')
+                : tab === 'export'
+                  ? t('hintExport')
+                  : tab === 'disk'
+                    ? t('hintDisk')
+                    : t('hint'),
             chipLabel,
             chipTone,
             refreshLabel: t('refresh'),
@@ -782,70 +1195,306 @@ window.__ModuleLoader__.load({
             onToggle: bare ? undefined : toggleOpen,
           })
 
-      const blocks = bare ? [] : [h('style', { key: 'page-css' }, PAGE_CSS)]
-      if (pageHead !== null) blocks.push(pageHead)
-      blocks.push(
-        error === '' ? null : h(Alert, { key: 'error', tone: 'error', text: error }),
-        notice === '' ? null : h(Alert, { key: 'notice', tone: 'success', text: notice }),
+      /** Вкладки-страницы плагина: «Сжатие», «Дайджест», «Экспорт», «Диск». */
+      const tabBar = h(
+        'div',
+        { className: 'dshcm-page-tabs', style: UI.tabs, role: 'tablist', 'aria-label': t('tabsLabel') },
+        ...TABS.map((entry) => h(
+          'button',
+          {
+            key: entry.key,
+            type: 'button',
+            role: 'tab',
+            'aria-selected': tab === entry.key ? 'true' : 'false',
+            title: t(entry.titleKey),
+            className: tab === entry.key ? 'dshcm-page-tab dshcm-page-tab-active' : 'dshcm-page-tab',
+            style: tab === entry.key ? UI.tabActive : UI.tab,
+            'data-dsh-compact-tab': entry.key,
+            onClick: () => selectTab(entry.key),
+          },
+          h('span', { 'aria-hidden': true, style: { fontSize: 14, lineHeight: 1 } }, entry.icon),
+          t(entry.labelKey),
+        )),
       )
 
-      if (open) {
-        // Две карточки-секции в сетке: при 1280 px — в две колонки, чтобы
-        // страница не была разрежена, на узком окне auto-fit даёт одну колонку.
-        blocks.push(
+      /** Карточки страницы «Сжатие»: параметры и предпросмотр выжимки. */
+      const compressCards = [
+        h(
+          SectionCard,
+          { key: 'params', title: t('settingsLabel') },
+          loading ? h('span', { style: UI.hint }, t('loading')) : null,
+          state !== null && state.zstd === false ? h(Alert, { tone: 'warn', text: t('noZstd') }) : null,
           h(
             'div',
-            { key: 'cards', className: 'dshcm-page-cards', style: UI.cardsGrid },
+            { className: 'dshcm-page-grid', style: UI.grid },
             h(
-              SectionCard,
-              { key: 'params', title: t('settingsLabel') },
-              loading ? h('span', { style: UI.hint }, t('loading')) : null,
-              state !== null && state.zstd === false ? h(Alert, { tone: 'warn', text: t('noZstd') }) : null,
-              h(
-                'div',
-                { className: 'dshcm-page-grid', style: UI.grid },
-                h(
-                  'div',
-                  { style: UI.field },
-                  h('span', { style: UI.label }, t('sessionLabel')),
-                  !loading && sessions.length === 0
-                    ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') })
-                    : sessionSelect,
-                  journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
-                ),
-                h(
-                  'div',
-                  { style: UI.field },
-                  h('span', { style: UI.label }, t('budgetLabel')),
-                  h('input', {
-                    className: 'dshcm-page-field',
-                    style: UI.input,
-                    type: 'number',
-                    min: minBudget,
-                    max: maxBudget,
-                    step: 500,
-                    value: budget,
-                    title: t('budgetTitle'),
-                    onChange: (event) => setBudget(event.target.value),
-                  }),
-                  h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
-                ),
-              ),
-              h(
-                'label',
-                { style: UI.checkboxRow, title: t('saveFileTitle') },
-                h('input', {
-                  type: 'checkbox',
-                  checked: saveFile,
-                  title: t('saveFileTitle'),
-                  onChange: (event) => setSaveFile(event.target.checked),
-                }),
-                h('span', null, t('saveLabel')),
-              ),
+              'div',
+              { style: UI.field },
+              h('span', { style: UI.label }, t('sessionLabel')),
+              !loading && sessions.length === 0
+                ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') })
+                : sessionSelect,
+              journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
             ),
             h(
+              'div',
+              { style: UI.field },
+              h('span', { style: UI.label }, t('budgetLabel')),
+              h('input', {
+                className: 'dshcm-page-field',
+                style: UI.input,
+                type: 'number',
+                min: minBudget,
+                max: maxBudget,
+                step: 500,
+                value: budget,
+                title: t('budgetTitle'),
+                onChange: (event) => setBudget(event.target.value),
+              }),
+              h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
+            ),
+          ),
+          h(
+            'label',
+            { style: UI.checkboxRow, title: t('saveFileTitle') },
+            h('input', {
+              type: 'checkbox',
+              checked: saveFile,
+              title: t('saveFileTitle'),
+              onChange: (event) => setSaveFile(event.target.checked),
+            }),
+            h('span', null, t('saveLabel')),
+          ),
+        ),
+        h(
+          SectionCard,
+          { key: 'result', title: t('resultLabel') },
+          h(
+            'div',
+            { className: 'dshcm-page-actions' },
+            h(
+              'button',
+              {
+                className: 'dshcm-page-primary',
+                style: UI.primary,
+                onClick: () => void compress(),
+                disabled: busy || sessions.length === 0,
+                title: t('compressTitle'),
+              },
+              busy ? t('compressing') : t('compress'),
+            ),
+            result === null
+              ? null
+              : h(
+                  'button',
+                  { className: 'dshcm-page-button', style: UI.secondary, onClick: () => void copy(), title: t('copyTitle') },
+                  t('copy'),
+                ),
+          ),
+          counters,
+          h('pre', { style: UI.pre }, result === null ? t('resultEmpty') : String(result.markdown ?? '')),
+        ),
+      ]
+
+      /** Карточки страницы «Дайджест»: период и готовый Markdown. */
+      const digestTotals = digestResult !== null && typeof digestResult.totals === 'object' ? digestResult.totals : null
+      const digestMetrics = digestTotals === null
+        ? null
+        : h(
+            'div',
+            { style: UI.counters },
+            metricChip('digest-sessions', t('digestSessions'), countText(digestTotals.sessions), 'brand'),
+            metricChip('digest-subagents', t('digestSubagents'), countText(digestTotals.subagents), 'muted'),
+            metricChip('digest-duration', t('digestDuration'), durationText(digestTotals.durationMs), 'muted'),
+            metricChip('digest-spend', t('digestSpend'), moneyText(digestTotals.costUsd), 'ok'),
+          )
+
+      const digestCards = [
+        h(
+          SectionCard,
+          { key: 'digest-params', title: t('periodLabel') },
+          h(
+            'div',
+            { className: 'dshcm-page-actions' },
+            ...PERIODS.map((period) => h(
+              'button',
+              {
+                key: period.key,
+                type: 'button',
+                className: digestPeriod === period.key ? 'dshcm-page-primary' : 'dshcm-page-button',
+                style: digestPeriod === period.key
+                  ? { ...UI.primary, height: 32, padding: '0 12px' }
+                  : { ...UI.secondary, height: 32, padding: '0 12px' },
+                'aria-pressed': digestPeriod === period.key ? 'true' : 'false',
+                'data-dsh-compact-period': period.key,
+                title: t(period.titleKey),
+                onClick: () => {
+                  setDigestPeriod(period.key)
+                  setDigestResult(null)
+                  setError('')
+                  setNotice('')
+                },
+              },
+              t(period.labelKey),
+            )),
+            h(
+              'button',
+              {
+                className: 'dshcm-page-primary',
+                style: UI.primary,
+                onClick: () => void buildDigest(),
+                disabled: digestBusy,
+                title: t('digestBuildTitle'),
+              },
+              digestBusy ? t('digestBuilding') : t('digestBuild'),
+            ),
+          ),
+          h('span', { style: UI.paragraph }, t('digestSource')),
+          h(
+            'ul',
+            { style: UI.list, 'data-dsh-digest-sources': 'list' },
+            ...['digestSourceSessions', 'digestSourceSummary', 'digestSourceSpend', 'digestSourceSubagents'].map((key) => h(
+              'li',
+              { key, style: UI.listItem },
+              t(key),
+            )),
+          ),
+        ),
+        h(
+          SectionCard,
+          { key: 'digest-result', title: t('digestLabel') },
+          h(
+            'div',
+            { className: 'dshcm-page-actions' },
+            digestResult === null
+              ? null
+              : h(
+                  'button',
+                  {
+                    className: 'dshcm-page-button',
+                    style: UI.secondary,
+                    onClick: () => void copyText(digestResult.markdown, 'digestCopied'),
+                    title: t('digestCopyTitle'),
+                  },
+                  t('copy'),
+                ),
+          ),
+          digestMetrics,
+          h('pre', { style: UI.pre }, digestResult === null ? t('digestEmpty') : String(digestResult.markdown ?? '')),
+        ),
+      ]
+
+      /** Карточки страницы «Экспорт»: сессия и полный Markdown. */
+      const exportCards = [
+        h(
+          SectionCard,
+          { key: 'export-params', title: t('exportLabel') },
+          h(
+            'div',
+            { style: UI.field },
+            h('span', { style: UI.label }, t('sessionLabel')),
+            sessions.length === 0 ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') }) : sessionSelect,
+            journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
+          ),
+          h(
+            'div',
+            { className: 'dshcm-page-actions' },
+            h(
+              'button',
+              {
+                className: 'dshcm-page-primary',
+                style: UI.primary,
+                onClick: () => void buildExport(),
+                disabled: exportBusy || sessions.length === 0,
+                title: t('exportBuildTitle'),
+              },
+              exportBusy ? t('exportBuilding') : t('exportBuild'),
+            ),
+          ),
+          h('span', { style: UI.paragraph }, t('exportHint')),
+        ),
+        h(
+          SectionCard,
+          { key: 'export-result', title: t('exportResultLabel') },
+          h(
+            'div',
+            { className: 'dshcm-page-actions' },
+            exportResult === null
+              ? null
+              : h(
+                  'button',
+                  {
+                    className: 'dshcm-page-button',
+                    style: UI.secondary,
+                    onClick: () => downloadExport(),
+                    title: t('exportDownloadTitle'),
+                  },
+                  t('exportDownload'),
+                ),
+            exportResult === null
+              ? null
+              : h(
+                  'button',
+                  {
+                    className: 'dshcm-page-button',
+                    style: UI.secondary,
+                    onClick: () => void copyText(exportResult.markdown, 'exportCopied'),
+                    title: t('exportCopyTitle'),
+                  },
+                  t('copy'),
+                ),
+          ),
+          exportResult === null
+            ? null
+            : h(
+                'span',
+                { style: UI.hint, 'data-dsh-compact-export-size': 'size' },
+                t('exportSize', {
+                  chars: countText(exportResult.chars),
+                  bytes: sizeText(Math.max(0, Number(exportResult.chars) || 0)),
+                }),
+              ),
+          exportResult !== null && exportResult.truncated === true
+            ? h(Alert, {
+                tone: 'warn',
+                text: t('exportTruncated', {
+                  shown: countText((exportResult.stats?.messages ?? 0) - (exportResult.stats?.dropped ?? 0)),
+                  total: countText(exportResult.stats?.messages ?? 0),
+                }),
+              })
+            : null,
+          h('pre', { style: UI.pre }, exportResult === null ? t('exportEmpty') : String(exportResult.markdown ?? '')),
+        ),
+      ]
+
+      /** Строка области в отчёте по диску: имя, объём, полоса доли. */
+      const areaRow = (area) => h(
+        'div',
+        { key: area.key, style: UI.areaRow, 'data-dsh-disk-area': area.key },
+        h(
+          'div',
+          { style: UI.areaHead },
+          h('span', { style: UI.areaName }, String(area.label ?? area.key)),
+          h('span', { style: UI.areaBytes }, String(area.bytesText ?? '—')),
+        ),
+        area.displayPath === undefined || area.displayPath === '' ? null : h('span', { style: UI.hint }, String(area.displayPath)),
+        h(
+          'div',
+          { style: UI.barTrack },
+          h('div', { style: { ...UI.barFill, width: `${Math.max(0, Math.min(100, Math.round((Number(area.share) || 0) * 100)))}%` } }),
+        ),
+        h(
+          'span',
+          { style: UI.hint },
+          `${t('diskFiles', { count: String(area.filesText ?? '0') })}${area.exists === true ? '' : ` · ${t('diskMissing')}`}`,
+        ),
+      )
+
+      const diskAreaCards = diskReport === null
+        ? [
+            h(
               SectionCard,
-              { key: 'result', title: t('resultLabel') },
+              { key: 'disk-areas', title: t('diskAreas') },
               h(
                 'div',
                 { className: 'dshcm-page-actions' },
@@ -854,25 +1503,100 @@ window.__ModuleLoader__.load({
                   {
                     className: 'dshcm-page-primary',
                     style: UI.primary,
-                    onClick: () => void compress(),
-                    disabled: busy || sessions.length === 0,
-                    title: t('compressTitle'),
+                    onClick: () => void loadDisk(),
+                    disabled: diskBusy,
+                    title: t('diskBuild'),
                   },
-                  busy ? t('compressing') : t('compress'),
+                  diskBusy ? t('diskBuilding') : t('diskBuild'),
                 ),
-                result === null
-                  ? null
-                  : h(
-                      'button',
-                      { className: 'dshcm-page-button', style: UI.secondary, onClick: () => void copy(), title: t('copyTitle') },
-                      t('copy'),
-                    ),
+                h('span', { className: 'dshcm-page-badge', style: chipStyle('muted'), 'data-dsh-compact-chip': 'disk-readonly' }, t('diskReadonly')),
               ),
-              counters,
-              h('pre', { style: UI.pre }, result === null ? t('resultEmpty') : String(result.markdown ?? '')),
+              h(EmptyState, { icon: '💽', text: t('diskEmpty'), hint: t('diskHint') }),
             ),
-          ),
-        )
+          ]
+        : [
+            h(
+              SectionCard,
+              { key: 'disk-areas', title: t('diskAreas') },
+              h(
+                'div',
+                { className: 'dshcm-page-actions' },
+                h(
+                  'button',
+                  {
+                    className: 'dshcm-page-primary',
+                    style: UI.primary,
+                    onClick: () => void loadDisk(),
+                    disabled: diskBusy,
+                    title: t('diskBuild'),
+                  },
+                  diskBusy ? t('diskBuilding') : t('diskBuild'),
+                ),
+                h('span', { className: 'dshcm-page-badge', style: chipStyle('muted'), 'data-dsh-compact-chip': 'disk-readonly' }, t('diskReadonly')),
+              ),
+              h(
+                'div',
+                { style: UI.counters },
+                metricChip('disk-total', t('diskTotal'), String(diskReport.totals?.bytesText ?? '—'), 'brand'),
+                metricChip('disk-files', t('diskFilesTotal'), String(diskReport.totals?.filesText ?? '—'), 'muted'),
+              ),
+              h('div', { style: UI.areaList }, ...(Array.isArray(diskReport.areas) ? diskReport.areas : []).map(areaRow)),
+              h('span', { style: UI.hint }, t('diskGenerated', { time: String(diskReport.generatedText ?? '') })),
+            ),
+            h(
+              SectionCard,
+              { key: 'disk-top', title: t('diskTop') },
+              (Array.isArray(diskReport.top) ? diskReport.top : []).length === 0
+                ? h('span', { style: UI.paragraph }, t('diskTopEmpty'))
+                : h(
+                    'ol',
+                    { style: UI.list, 'data-dsh-disk-top': 'list' },
+                    ...(Array.isArray(diskReport.top) ? diskReport.top : []).map((item, index) => h(
+                      'li',
+                      { key: `top-${index}`, style: UI.listItem },
+                      `${String(item.displayPath ?? item.path ?? '')} — ${String(item.bytesText ?? '')}`,
+                    )),
+                  ),
+            ),
+            h(
+              SectionCard,
+              { key: 'disk-recommendations', title: t('diskRecommendations') },
+              h(
+                'ul',
+                { style: UI.list, 'data-dsh-disk-recommendations': 'list' },
+                ...(Array.isArray(diskReport.recommendations) ? diskReport.recommendations : []).map((item, index) => h(
+                  'li',
+                  {
+                    key: `rec-${index}`,
+                    style: UI.listItem,
+                    'data-dsh-disk-tone': typeof item?.tone === 'string' ? item.tone : 'info',
+                  },
+                  String(item?.text ?? ''),
+                )),
+              ),
+            ),
+          ]
+
+      const activeRows = tab === 'digest'
+        ? digestCards
+        : tab === 'export'
+          ? exportCards
+          : tab === 'disk'
+            ? [
+                h('div', { key: 'disk-grid', className: 'dshcm-page-cards', style: UI.cardsGrid }, diskAreaCards[0], diskAreaCards[1]),
+                diskAreaCards[2],
+              ]
+            : [h('div', { key: 'compress-grid', className: 'dshcm-page-cards', style: UI.cardsGrid }, ...compressCards)]
+
+      const blocks = bare ? [] : [h('style', { key: 'page-css' }, PAGE_CSS)]
+      if (pageHead !== null) blocks.push(pageHead)
+      blocks.push(
+        error === '' ? null : h(Alert, { key: 'error', tone: 'error', text: error }),
+        notice === '' ? null : h(Alert, { key: 'notice', tone: 'success', text: notice }),
+      )
+
+      if (open) {
+        blocks.push(tabBar, ...activeRows)
       }
 
       return h(

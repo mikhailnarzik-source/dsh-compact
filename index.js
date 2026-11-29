@@ -12,7 +12,7 @@
  * Вся логика сжатия живёт в `lib/compact.mjs` и не зависит от DSH.
  */
 import { readFileSync } from 'node:fs'
-import { mkdir, open, readFile, stat, writeFile } from 'node:fs/promises'
+import { mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -25,13 +25,32 @@ import {
   compactLog,
   decompressLog,
   extractTitleFromText,
+  parseJsonl,
 } from './lib/compact.mjs'
+import {
+  DIGEST_SESSION_LIMIT,
+  DISK_TOP,
+  EXPORT_MAX_CHARS,
+  EXPORT_MAX_CHARS_LIMIT,
+  EXPORT_MESSAGE_CLIP,
+  EXPORT_MIN_CHARS,
+  PERIODS,
+  buildDigest,
+  buildDiskReport,
+  buildExport,
+  clampInt,
+  displayPath,
+  periodRange,
+} from './lib/report.mjs'
 
 export const name = 'dsh-compact'
 export const inject = ['tools', 'sessionPersistence', 'connection']
 
 const STATE_PATH = '/api/dsh-compact/state'
 const PREVIEW_PATH = '/api/dsh-compact/preview'
+const DIGEST_PATH = '/api/dsh-compact/digest'
+const EXPORT_PATH = '/api/dsh-compact/export'
+const DISK_PATH = '/api/dsh-compact/disk'
 
 /** Предел размера сжатого журнала: защита от случайного гигантского файла. */
 const MAX_LOG_BYTES = 192 * 1024 * 1024
@@ -39,6 +58,20 @@ const MAX_LOG_BYTES = 192 * 1024 * 1024
 const TITLE_PREFIX_BYTES = 96 * 1024
 /** Сколько последних сессий показывать в карточке. */
 const SESSION_LIMIT = 25
+/** Сколько журналов дайджест реально читает: остальные идут только в счётчики. */
+const DIGEST_READ_LIMIT = DIGEST_SESSION_LIMIT
+/** Сколько журналов дайджеста читать одновременно: компромисс скорости и памяти. */
+const DIGEST_CONCURRENCY = 3
+/** Окно чтения журнала для дайджеста: итоги ищутся в конце сессии. */
+const DIGEST_LOG_WINDOW = 6 * 1024 * 1024
+/** Общий бюджет чтения журналов на один дайджест: страница не должна «висеть». */
+const DIGEST_TOTAL_BYTES = 36 * 1024 * 1024
+/** Какие файлы попадают в топ отчёта по диску и сколько кандидатов держать. */
+const DISK_MIN_TOP_BYTES = 1024 * 1024
+const DISK_TOP_CANDIDATES = 400
+/** Предел обхода файлов по всем областям: отчёт не должен висеть на гигантском диске. */
+const DISK_SCAN_FILE_LIMIT = 120_000
+const DISK_SCAN_DEPTH = 40
 
 let VERSION = '1.0.0'
 try {
@@ -351,6 +384,314 @@ function callingSession(exec) {
   }
 }
 
+// --- дайджест дня ----------------------------------------------------------
+
+/**
+ * Архив расходов `dsh-expenses` — только чтение. Ошибка или отсутствие файла
+ * не ломают дайджест: он просто показывает траты как нулевые.
+ * @returns {Promise<Record<string, { costUsd: number, subagent: boolean }>>}
+ */
+async function readExpensesArchive() {
+  try {
+    const text = await readFile(join(dshHome(), 'dsh-expenses', 'sessions.json'), 'utf8')
+    const parsed = JSON.parse(text)
+    const rows = parsed !== null && typeof parsed === 'object'
+      && parsed.sessions !== null && typeof parsed.sessions === 'object'
+      ? parsed.sessions
+      : {}
+    const archive = {}
+    for (const [id, row] of Object.entries(rows)) {
+      if (row === null || typeof row !== 'object') continue
+      archive[id] = {
+        costUsd: Number(row.costUsd) || 0,
+        subagent: row.subagent === true,
+      }
+    }
+    return archive
+  } catch {
+    return {}
+  }
+}
+
+/** Обойти элементы с ограничением параллельности: журналы бывают тяжёлыми. */
+async function mapLimit(items, limit, worker) {
+  const list = Array.isArray(items) ? items : []
+  const results = new Array(list.length)
+  let next = 0
+  const workers = Array.from({ length: Math.max(1, Math.min(limit, list.length)) }, async () => {
+    while (next < list.length) {
+      const index = next
+      next += 1
+      results[index] = await worker(list[index], index)
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
+/**
+ * Прочитать журнал для дайджеста: целиком маленький, а большой — только
+ * хвостом. Выжимке нужны последние шаги сессии, поэтому окно в 6 МБ даёт
+ * итоги, но не заставляет страницу разворачивать журнал на десятки мегабайт.
+ * Для zstd окно сдвигается к первому полному кадру, для JSONL — к строке.
+ */
+async function readDigestLog(path) {
+  const info = await stat(path)
+  if (!info.isFile() || info.size <= 0) return Buffer.alloc(0)
+  if (info.size <= DIGEST_LOG_WINDOW) return readFile(path)
+  const bytes = await readRange(path, info.size - DIGEST_LOG_WINDOW, info.size)
+  for (let index = 0; index + 4 <= bytes.length; index += 1) {
+    if (ZSTD_MAGIC_BYTES.every((value, offset) => bytes[index + offset] === value)) {
+      return bytes.subarray(index)
+    }
+  }
+  const lineEnd = bytes.indexOf(0x0a)
+  return lineEnd >= 0 ? bytes.subarray(lineEnd + 1) : Buffer.alloc(0)
+}
+
+/**
+ * Собрать дайджест: сессии периода, их итоги из выжимки, траты из архива
+ * расходов и счётчики субагентов. Читаются только последние
+ * `DIGEST_READ_LIMIT` журналов — остальные попадают в счётчики без итогов.
+ */
+async function buildDigestReport(ctx, payload) {
+  const requested = asString(payload?.period)
+  const period = PERIODS.includes(requested) ? requested : 'today'
+  const now = Date.now()
+  const range = periodRange(period, now)
+
+  const sessions = await listSessions(ctx)
+  const active = sessions
+    .filter((session) => {
+      const activityAt = session.updatedAt || session.createdAt
+      return activityAt >= range.from && activityAt < range.to
+    })
+    .sort(compareSessions)
+
+  const toRead = active.slice(0, DIGEST_READ_LIMIT)
+  // Бюджет чтения общий: восемь гигантских журналов подряд не должны
+  // превращать дайджест в минуту ожидания.
+  let budgetLeft = DIGEST_TOTAL_BYTES
+  const plan = []
+  for (const session of toRead) {
+    if (budgetLeft <= 0) break
+    plan.push(session)
+    budgetLeft -= Math.max(1, Math.min(session.sizeBytes || 0, DIGEST_LOG_WINDOW))
+  }
+
+  const summaries = new Map()
+  await mapLimit(plan, DIGEST_CONCURRENCY, async (session) => {
+    try {
+      const bytes = await readDigestLog(session.path)
+      if (bytes.length === 0) return
+      const title = session.title || await readTitle(session.path)
+      const result = compactLog(bytes, { budget: 700, sessionId: session.id, title })
+      summaries.set(session.id, { title, summary: result.markdown })
+    } catch {
+      // Нечитаемый журнал не должен ронять весь дайджест: сессия останется
+      // в счётчиках, но без строки «итог».
+    }
+  })
+  for (const session of active) {
+    const entry = summaries.get(session.id)
+    if (entry === undefined) continue
+    if (entry.title !== '') session.title = entry.title
+    session.summary = entry.summary
+  }
+
+  const archive = await readExpensesArchive()
+  const digest = buildDigest({ period, now, sessions: active, archive })
+  return {
+    ...digest,
+    expensesRecords: Object.keys(archive).length,
+    journalsRead: plan.length,
+    journalsSkipped: toRead.length - plan.length,
+  }
+}
+
+// --- полный экспорт сессии -------------------------------------------------
+
+/** Собрать полный Markdown-экспорт выбранной сессии. */
+async function buildSessionExport(ctx, payload, calling) {
+  const explicitId = asString(payload?.sessionId).trim()
+  const sessions = await listSessions(ctx)
+  if (sessions.length === 0) throw new Error('сессии не найдены: журналов в ~/.dsh/sessions пока нет')
+  const target = resolveSession(sessions, explicitId, calling)
+  if (target === undefined) {
+    throw new Error(explicitId === '' ? 'не удалось выбрать сессию' : `сессия «${explicitId}» не найдена`)
+  }
+
+  const bytes = await readLog(target.path)
+  const text = decompressLog(bytes)
+  const { events, skipped } = parseJsonl(text)
+  const title = target.title || await readTitle(target.path)
+  const result = buildExport({
+    events,
+    header: {
+      id: target.id,
+      title,
+      createdAt: target.createdAt,
+      updatedAt: target.updatedAt,
+      cwd: target.cwd,
+    },
+    maxChars: clampInt(payload?.maxChars, EXPORT_MAX_CHARS, EXPORT_MIN_CHARS, EXPORT_MAX_CHARS_LIMIT),
+    messageClip: clampInt(payload?.messageClip, EXPORT_MESSAGE_CLIP, 200, 20_000),
+    journalBytes: bytes.length,
+  })
+  return {
+    ok: true,
+    sessionId: target.id,
+    title,
+    fileName: `${safeFileName(target.id)}.md`,
+    skipped,
+    ...result,
+  }
+}
+
+// --- гигиена диска ---------------------------------------------------------
+
+/** Каталог бэкапов: `E:\_dsh_backup` на рабочей машине, переопределяется env. */
+function backupRoot() {
+  const configured = asString(process.env.DSH_BACKUP_DIR).trim()
+  if (configured !== '') return configured
+  if (process.platform === 'win32') return 'E:\\_dsh_backup'
+  return join(homedir(), '_dsh_backup')
+}
+
+/**
+ * Обойти один каталог и посчитать размер, число файлов и крупнейшие файлы.
+ * Симлинки не разворачиваются, ошибки отдельных файлов игнорируются, общий
+ * обход ограничен `DISK_SCAN_FILE_LIMIT` файлами.
+ */
+async function scanAreaPath(root, budget) {
+  const area = { path: root, exists: false, bytes: 0, files: 0, top: [] }
+  if (root === '') return area
+  try {
+    const info = await stat(root)
+    if (!info.isDirectory()) return area
+  } catch {
+    return area
+  }
+  area.exists = true
+  const stack = [{ dir: root, depth: 0 }]
+  while (stack.length > 0) {
+    if (budget.files >= DISK_SCAN_FILE_LIMIT) break
+    const current = stack.pop()
+    if (current.depth > DISK_SCAN_DEPTH) continue
+    let entries
+    try {
+      entries = await readdir(current.dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+    for (const entry of entries) {
+      if (budget.files >= DISK_SCAN_FILE_LIMIT) break
+      const full = join(current.dir, entry.name)
+      if (entry.isDirectory()) {
+        stack.push({ dir: full, depth: current.depth + 1 })
+        continue
+      }
+      if (!entry.isFile()) continue
+      try {
+        const info = await stat(full)
+        area.files += 1
+        area.bytes += info.size
+        budget.files += 1
+        if (info.size >= DISK_MIN_TOP_BYTES) {
+          area.top.push({ path: full, bytes: info.size })
+          if (area.top.length > DISK_TOP_CANDIDATES) {
+            area.top.sort((left, right) => right.bytes - left.bytes)
+            area.top.length = DISK_TOP_CANDIDATES
+          }
+        }
+      } catch {
+        // файл исчез между readdir и stat — просто не считаем
+      }
+    }
+  }
+  area.top.sort((left, right) => right.bytes - left.bytes)
+  if (area.top.length > DISK_TOP_CANDIDATES) area.top.length = DISK_TOP_CANDIDATES
+  return area
+}
+
+/** Найти каталоги с заданным именем (`_deleted`) на ограниченной глубине. */
+async function findNamedDirs(root, name, depth, max, out = []) {
+  if (out.length >= max || depth < 0) return out
+  let entries
+  try {
+    entries = await readdir(root, { withFileTypes: true })
+  } catch {
+    return out
+  }
+  const wanted = name.toLowerCase()
+  for (const entry of entries) {
+    if (out.length >= max) break
+    if (!entry.isDirectory()) continue
+    const full = join(root, entry.name)
+    if (entry.name.toLowerCase() === wanted) {
+      out.push(full)
+      continue
+    }
+    if (depth > 0) await findNamedDirs(full, name, depth - 1, max, out)
+  }
+  return out
+}
+
+/**
+ * Отчёт по диску: только чтение. Области зеркала, карантина, сессий,
+ * вложений, бэкапов и сохранённых выжимок — размеры, число файлов, топ-10.
+ */
+async function scanDisk() {
+  const home = dshHome()
+  const budget = { files: 0 }
+
+  const quarantineRoots = [join(home, 'dsh-sync', 'deleted')]
+  for (const root of [join(home, 'sessions'), join(home, 'dsh-sync', 'repo', 'sessions')]) {
+    const found = await findNamedDirs(root, '_deleted', 4, 200)
+    quarantineRoots.push(...found)
+  }
+  const seen = new Set()
+  const quarantinePaths = []
+  for (const root of quarantineRoots) {
+    const key = normalizePath(root)
+    if (key === '' || seen.has(key)) continue
+    seen.add(key)
+    quarantinePaths.push(root)
+  }
+
+  const defs = [
+    { key: 'mirror', label: 'Зеркало dsh-sync', paths: [join(home, 'dsh-sync', 'repo')] },
+    { key: 'quarantine', label: 'Карантин (_deleted)', paths: quarantinePaths },
+    { key: 'sessions', label: 'Сессии', paths: [join(home, 'sessions')] },
+    { key: 'attachments', label: 'Вложения', paths: [join(home, 'attachments')] },
+    { key: 'backups', label: 'Бэкапы', paths: [backupRoot()] },
+    { key: 'digests', label: 'Выжимки и отчёты', paths: [join(home, 'dsh-compact')] },
+  ]
+
+  const areas = []
+  const top = []
+  for (const def of defs) {
+    const paths = def.paths.length > 0 ? def.paths : ['']
+    const area = { key: def.key, label: def.label, path: paths[0], exists: false, bytes: 0, files: 0 }
+    for (const path of paths) {
+      const scanned = await scanAreaPath(path, budget)
+      area.exists = area.exists || scanned.exists
+      area.bytes += scanned.bytes
+      area.files += scanned.files
+      for (const item of scanned.top) top.push({ ...item, area: def.key })
+    }
+    area.displayPath = displayPath(home, paths[0])
+    areas.push(area)
+  }
+  top.sort((left, right) => right.bytes - left.bytes)
+  return buildDiskReport({
+    home,
+    areas,
+    top: top.slice(0, DISK_TOP * 10),
+    generatedAt: Date.now(),
+  })
+}
+
 /** Схема успешного значения инструмента. */
 const TOOL_OUTPUT_SCHEMA = {
   type: 'object',
@@ -455,6 +796,32 @@ export function apply(ctx) {
     try {
       const payload = await parseBody(request)
       return json(await buildPreview(ctx, payload, undefined))
+    } catch (error) {
+      return json({ ok: false, message: messageOf(error) }, 500)
+    }
+  })
+
+  route('digest', DIGEST_PATH, async (request) => {
+    try {
+      const payload = await parseBody(request)
+      return json({ ok: true, ...(await buildDigestReport(ctx, payload)) })
+    } catch (error) {
+      return json({ ok: false, message: messageOf(error) }, 500)
+    }
+  })
+
+  route('export', EXPORT_PATH, async (request) => {
+    try {
+      const payload = await parseBody(request)
+      return json(await buildSessionExport(ctx, payload, undefined))
+    } catch (error) {
+      return json({ ok: false, message: messageOf(error) }, 500)
+    }
+  })
+
+  route('disk', DISK_PATH, async () => {
+    try {
+      return json({ ok: true, readOnly: true, ...(await scanDisk()) })
     } catch (error) {
       return json({ ok: false, message: messageOf(error) }, 500)
     }
