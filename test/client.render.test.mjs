@@ -242,6 +242,31 @@ test('контент: карточки-секции, кнопка primary 36/10 
   assert.equal(select.props.style.borderRadius, 9)
 })
 
+test('«Дополнительно»: формат выжимки и служебное свёрнуты, один primary CTA', () => {
+  const { nodes } = renderDetail(loadedStates())
+  const toggle = nodes.find((node) => node.props?.className === 'dshcm-page-acc-toggle')
+  assert.ok(toggle, 'нет свёрнутого блока «Дополнительно»')
+  assert.equal(toggle.type, 'button')
+  assert.equal(toggle.props['aria-expanded'], 'false', 'по умолчанию свёрнуто')
+  assert.equal(toggle.props.title, 't:advancedTitle')
+  assert.equal(toggle.props.style.height, 32, 'кнопка-заголовок — 32 px')
+  assert.equal(toggle.props.style.borderRadius, 10)
+  const body = nodes.find((node) => node.props?.className === 'dshcm-page-acc-body')
+  assert.ok(body, 'тело свёрнутого блока')
+  assert.equal(body.props.hidden, true, 'тело скрыто атрибутом hidden')
+  const bodyTexts = textsOf(body).join(' ')
+  for (const key of ['t:advancedHint', 't:budgetLabel', 't:saveLabel']) {
+    assert.ok(bodyTexts.includes(key), `в «Дополнительно» есть ${key}`)
+  }
+  assert.ok(bodyTexts.includes('t:tabExport'), '«Экспорт» открывается из «Дополнительно»')
+
+  // На виду — сессия и единственное основное действие «Сжать».
+  const primary = nodes.filter((node) => node.props?.className === 'dshcm-page-primary')
+  assert.equal(primary.length, 1, 'один primary CTA')
+  assert.ok(textsOf(primary[0]).includes('t:compress'))
+  assert.ok(nodes.some((node) => node.type === 'select'), 'выбор сессии на виду')
+})
+
 test('единая система кнопок: 36/32, радиус 10, мягкая заливка brand', () => {
   const { nodes } = renderDetail(loadedStates())
   const buttons = nodes.filter((node) => node.type === 'button')

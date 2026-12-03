@@ -98,6 +98,8 @@ window.__ModuleLoader__.load({
       compressTitle: 'Build the summary of the selected session',
       copyTitle: 'Copy the summary to the clipboard',
       settingsLabel: 'Parameters',
+      advancedTitle: 'More',
+      advancedHint: 'Summary format and service details are folded here; the session and the Compact button stay on top.',
       statusIdle: 'Ready',
       statusReady: 'Summary ready',
       statusError: 'Error',
@@ -214,6 +216,8 @@ window.__ModuleLoader__.load({
       compressTitle: 'Построить выжимку выбранной сессии',
       copyTitle: 'Скопировать выжимку в буфер обмена',
       settingsLabel: 'Параметры',
+      advancedTitle: 'Дополнительно',
+      advancedHint: 'Формат выжимки и служебные детали свёрнуты здесь; сессия и кнопка «Сжать» — на виду.',
       statusIdle: 'Готово',
       statusReady: 'Выжимка готова',
       statusError: 'Ошибка',
@@ -615,6 +619,12 @@ window.__ModuleLoader__.load({
       '.dshcm-page-tab-active:hover:not(:disabled){background:color-mix(in srgb,var(--dsw-alias-brand-primary) 28%,transparent) !important;}',
       '.dshcm-page-tab:focus-visible{outline:2px solid color-mix(in srgb,var(--dsw-alias-brand-primary) 55%,transparent);outline-offset:1px;}',
       '.dshcm-page-tab:disabled{opacity:.55;cursor:default;}',
+      // «Дополнительно»: формат и служебные детали свёрнуты.
+      '.dshcm-page-acc{display:flex;flex-direction:column;min-width:0;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-1);}',
+      '.dshcm-page-acc-toggle{width:100%;justify-content:flex-start;gap:8px;text-align:left;}',
+      '.dshcm-page-acc-toggle:hover:not(:disabled){background:var(--dsw-alias-interactive-bg-hover) !important;}',
+      '.dshcm-page-acc-body{display:flex;flex-direction:column;gap:10px;min-width:0;padding:0 16px 16px;border-top:.5px solid var(--dsw-alias-border-l1);padding-top:14px;}',
+      '.dshcm-page-acc-body[hidden]{display:none;}',
       '@media (max-width: 480px){.dshcm-page-tabs{flex-wrap:wrap;}.dshcm-page-tab{flex:1 1 auto;}}',
     ].join('\n')
 
@@ -793,6 +803,30 @@ window.__ModuleLoader__.load({
         { style: UI.card },
         h('div', { style: UI.sectionHead }, h('span', { style: UI.bar }), h('h2', { style: UI.sectionTitle }, title)),
         children,
+      )
+    }
+
+    /** Свёрнутый раздел второстепенного: кнопка-заголовок и скрытое тело. */
+    function Accordion({ title, children }) {
+      const [open, setOpen] = React.useState(false)
+      return h(
+        'section',
+        { className: 'dshcm-page-acc' },
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dshcm-page-acc-toggle',
+            style: { ...BTN.secondary, height: 32, padding: '0 12px', justifyContent: 'flex-start' },
+            'aria-expanded': open === true ? 'true' : 'false',
+            title,
+            'aria-label': title,
+            onClick: () => setOpen(!open),
+          },
+          h('span', { 'aria-hidden': true, style: { fontSize: 12, lineHeight: 1 } }, open === true ? '▾' : '▸'),
+          h('span', null, title),
+        ),
+        h('div', { className: 'dshcm-page-acc-body', hidden: open !== true }, children),
       )
     }
 
@@ -1199,11 +1233,14 @@ window.__ModuleLoader__.load({
             onToggle: bare ? undefined : toggleOpen,
           })
 
-      /** Вкладки-страницы плагина: «Сжатие», «Дайджест», «Экспорт», «Диск». */
+      /** Вкладки-страницы плагина: «Сжатие», «Дайджест», «Экспорт», «Диск».
+       *  «Экспорт» — второстепенная страница: на «Сжатии» она открывается из
+       *  «Дополнительно», а на самой странице экспорта вкладка снова видна. */
+      const visibleTabs = tab === 'export' ? TABS : TABS.filter((entry) => entry.key !== 'export')
       const tabBar = h(
         'div',
         { className: 'dshcm-page-tabs', style: UI.tabs, role: 'tablist', 'aria-label': t('tabsLabel') },
-        ...TABS.map((entry) => h(
+        ...visibleTabs.map((entry) => h(
           'button',
           {
             key: entry.key,
@@ -1221,7 +1258,7 @@ window.__ModuleLoader__.load({
         )),
       )
 
-      /** Карточки страницы «Сжатие»: параметры и предпросмотр выжимки. */
+      /** Карточки страницы «Сжатие»: сессия, предпросмотр выжимки и «Дополнительно». */
       const compressCards = [
         h(
           SectionCard,
@@ -1238,36 +1275,7 @@ window.__ModuleLoader__.load({
               !loading && sessions.length === 0
                 ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') })
                 : sessionSelect,
-              journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
             ),
-            h(
-              'div',
-              { style: UI.field },
-              h('span', { style: UI.label }, t('budgetLabel')),
-              h('input', {
-                className: 'dshcm-page-field',
-                style: UI.input,
-                type: 'number',
-                min: minBudget,
-                max: maxBudget,
-                step: 500,
-                value: budget,
-                title: t('budgetTitle'),
-                onChange: (event) => setBudget(event.target.value),
-              }),
-              h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
-            ),
-          ),
-          h(
-            'label',
-            { style: UI.checkboxRow, title: t('saveFileTitle') },
-            h('input', {
-              type: 'checkbox',
-              checked: saveFile,
-              title: t('saveFileTitle'),
-              onChange: (event) => setSaveFile(event.target.checked),
-            }),
-            h('span', null, t('saveLabel')),
           ),
         ),
         h(
@@ -1299,6 +1307,62 @@ window.__ModuleLoader__.load({
           h('pre', { style: UI.pre }, result === null ? t('resultEmpty') : String(result.markdown ?? '')),
         ),
       ]
+
+      /** «Дополнительно» на «Сжатии»: формат выжимки и служебные детали. */
+      const compressAdvanced = h(
+        Accordion,
+        { title: t('advancedTitle') },
+        h('p', { style: UI.paragraph }, t('advancedHint')),
+        h(
+          'div',
+          { style: UI.field },
+          h('span', { style: UI.label }, t('budgetLabel')),
+          h('input', {
+            className: 'dshcm-page-field',
+            style: UI.input,
+            type: 'number',
+            min: minBudget,
+            max: maxBudget,
+            step: 500,
+            value: budget,
+            title: t('budgetTitle'),
+            onChange: (event) => setBudget(event.target.value),
+          }),
+          h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
+        ),
+        h(
+          'label',
+          { style: UI.checkboxRow, title: t('saveFileTitle') },
+          h('input', {
+            type: 'checkbox',
+            checked: saveFile,
+            title: t('saveFileTitle'),
+            onChange: (event) => setSaveFile(event.target.checked),
+          }),
+          h('span', null, t('saveLabel')),
+        ),
+        journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
+        h('p', { style: UI.paragraph }, t('hintExport')),
+        h(
+          'div',
+          { className: 'dshcm-page-actions' },
+          h(
+            'button',
+            {
+              type: 'button',
+              role: 'tab',
+              'aria-selected': 'false',
+              className: 'dshcm-page-tab',
+              style: UI.tab,
+              'data-dsh-compact-tab': 'export',
+              title: t('tabExportTitle'),
+              onClick: () => selectTab('export'),
+            },
+            h('span', { 'aria-hidden': true, style: { fontSize: 14, lineHeight: 1 } }, '📄'),
+            t('tabExport'),
+          ),
+        ),
+      )
 
       /** Карточки страницы «Дайджест»: период и готовый Markdown. */
       const digestTotals = digestResult !== null && typeof digestResult.totals === 'object' ? digestResult.totals : null
@@ -1612,7 +1676,10 @@ window.__ModuleLoader__.load({
                 h('div', { key: 'disk-grid', className: 'dshcm-page-cards', style: UI.cardsGrid }, diskAreaCards[0], diskAreaCards[1]),
                 diskAreaCards[2],
               ]
-            : [h('div', { key: 'compress-grid', className: 'dshcm-page-cards', style: UI.cardsGrid }, ...compressCards)]
+            : [
+                h('div', { key: 'compress-grid', className: 'dshcm-page-cards', style: UI.cardsGrid }, ...compressCards),
+                compressAdvanced,
+              ]
 
       const blocks = bare ? [] : [h('style', { key: 'page-css' }, PAGE_CSS)]
       if (pageHead !== null) blocks.push(pageHead)

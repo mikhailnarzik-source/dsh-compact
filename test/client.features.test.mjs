@@ -241,13 +241,13 @@ const DISK = {
   ],
 }
 
-test('вкладки: четыре страницы, 32/10, активная — мягкая заливка brand', () => {
+test('вкладки: 32/10, активная — мягкая заливка brand, «экспорт» — из «Дополнительно»', () => {
   const { nodes } = renderFeature()
   const tabs = nodes.filter((node) => node.props?.['data-dsh-compact-tab'] !== undefined)
   assert.deepEqual(
     tabs.map((node) => node.props['data-dsh-compact-tab']),
-    ['compress', 'digest', 'export', 'disk'],
-    'ожидались вкладки сжатия, дайджеста, экспорта и диска',
+    ['compress', 'digest', 'disk', 'export'],
+    'на виду «Сжатие», «Дайджест» и «Диск», «Экспорт» — в свёрнутом «Дополнительно»',
   )
   for (const tab of tabs) {
     assert.equal(tab.type, 'button', 'вкладка — кнопка')
@@ -265,6 +265,9 @@ test('вкладки: четыре страницы, 32/10, активная —
   const inactive = tabs.find((node) => node.props['data-dsh-compact-tab'] === 'digest')
   assert.equal(inactive.props['aria-selected'], 'false')
   assert.equal(inactive.props.style.background, 'transparent')
+  const exportEntry = tabs.find((node) => node.props['data-dsh-compact-tab'] === 'export')
+  assert.equal(exportEntry.props['aria-selected'], 'false', 'экспорт — не активная вкладка на «Сжатии»')
+  assert.ok(textsOf(exportEntry).includes('t:tabExport'), 'подпись «Экспорт»')
 
   const list = nodes.find((node) => node.props?.role === 'tablist')
   assert.ok(list, 'вкладки в контейнере role=tablist')
@@ -273,6 +276,17 @@ test('вкладки: четыре страницы, 32/10, активная —
   for (const key of ['tabCompress', 'tabDigest', 'tabExport', 'tabDisk']) {
     assert.ok(nodes.some((node) => textsOf(node).includes(`t:${key}`)), `нет подписи ${key}`)
   }
+
+  // На самой странице экспорта вкладка возвращается в общий ряд и активна.
+  const exportPageTabs = renderFeature({ tab: 'export' }).nodes
+    .filter((node) => node.props?.['data-dsh-compact-tab'] !== undefined)
+  assert.deepEqual(
+    exportPageTabs.map((node) => node.props['data-dsh-compact-tab']),
+    ['compress', 'digest', 'export', 'disk'],
+    'на странице экспорта вкладка снова в ряду',
+  )
+  const exportActive = exportPageTabs.find((node) => node.props['data-dsh-compact-tab'] === 'export')
+  assert.equal(exportActive.props['aria-selected'], 'true', 'экспорт активен на своей странице')
 
   const subtitle = nodes.find((node) => node.type === 'p' && node.props?.className === 'dshcm-page-subtitle')
   assert.ok(subtitle, 'нет подзаголовка шапки')
