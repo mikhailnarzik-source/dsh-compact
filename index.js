@@ -83,7 +83,7 @@ try {
 const asString = (value) => (typeof value === 'string' ? value : '')
 
 /** DSH home: та же папка, что используют остальные части DSH. */
-function dshHome() {
+export function dshHome() {
   const configured = asString(process.env.DSH_HOME).trim()
   if (configured !== '') return configured
   return join(homedir(), '.dsh')
@@ -296,6 +296,8 @@ async function readState(ctx) {
   const projectSessions = latest === undefined
     ? 0
     : sessions.filter((session) => samePath(session.cwd, latest.cwd)).length
+  // Источник трат необязателен: в state отдаём только статус, без карты записей.
+  const expenses = await readExpensesArchive()
   return {
     ok: true,
     version: VERSION,
@@ -303,6 +305,7 @@ async function readState(ctx) {
     home: dshHome(),
     journalRoot: join(dshHome(), 'sessions'),
     saveDir: join(dshHome(), 'dsh-compact'),
+    expenses: describeExpenses(expenses),
     settings: { budget: DEFAULT_BUDGET, minBudget: MIN_BUDGET, maxBudget: MAX_BUDGET },
     total: sessions.length,
     project: latest?.cwd ?? '',
@@ -387,30 +390,79 @@ function callingSession(exec) {
 // --- дайджест дня ----------------------------------------------------------
 
 /**
- * Архив расходов `dsh-expenses` — только чтение. Ошибка или отсутствие файла
- * не ломают дайджест: он просто показывает траты как нулевые.
- * @returns {Promise<Record<string, { costUsd: number, subagent: boolean }>>}
+ * Адрес архива расходов `dsh-expenses`. Соседний плагин не обязателен:
+ * путь фиксирован контрактом самого dsh-expenses (`index.js`: `dshHome()` +
+ * `dsh-expenses/sessions.json`), а `dsh.profile.files` он не объявляет —
+ * в манифесте только `dsh.profile.settings` для курсов и бюджета. Поэтому
+ * читаем старый путь напрямую; если dsh-expenses появится с объявлением,
+ * здесь достаточно будет подставить объявленный путь.
  */
-async function readExpensesArchive() {
+function expensesArchivePath() {
+  return join(dshHome(), 'dsh-expenses', 'sessions.json')
+}
+
+/** Причины, о которых стоит сказать в лог один раз: битый или недоступный файл. */
+const warnedExpensesReasons = new Set()
+
+/**
+ * Прочитать архив расходов `dsh-expenses` — только чтение и без зависимости
+ * от соседнего плагина. Любая проблема (нет файла, битый JSON, нет прав)
+ * возвращает `available: false` с причиной и пустыми данными, не бросая
+ * исключение: остальные разделы дайджеста обязаны работать.
+ *
+ * @returns {Promise<{available: boolean, reason: string, sourcePath: string, records: number, sessions: Record<string, { costUsd: number, subagent: boolean }>}>}
+ */
+export async function readExpensesArchive() {
+  const sourcePath = expensesArchivePath()
+  const result = { available: false, reason: '', sourcePath, records: 0, sessions: {} }
+  let text
   try {
-    const text = await readFile(join(dshHome(), 'dsh-expenses', 'sessions.json'), 'utf8')
-    const parsed = JSON.parse(text)
-    const rows = parsed !== null && typeof parsed === 'object'
-      && parsed.sessions !== null && typeof parsed.sessions === 'object'
-      ? parsed.sessions
-      : {}
-    const archive = {}
-    for (const [id, row] of Object.entries(rows)) {
-      if (row === null || typeof row !== 'object') continue
-      archive[id] = {
-        costUsd: Number(row.costUsd) || 0,
-        subagent: row.subagent === true,
-      }
-    }
-    return archive
-  } catch {
-    return {}
+    text = await readFile(sourcePath, 'utf8')
+  } catch (error) {
+    const code = typeof error?.code === 'string' ? error.code : ''
+    result.reason = code === 'ENOENT' ? 'missing' : (code === 'EACCES' || code === 'EPERM' ? 'denied' : 'unreadable')
+    warnExpensesOnce(result.reason, sourcePath)
+    return result
   }
+  let parsed
+  // Архив пишет Node без BOM, но файл могли поправить вручную: BOM не ошибка.
+  const jsonText = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text
+  try {
+    parsed = JSON.parse(jsonText)
+  } catch {
+    result.reason = 'invalid'
+    warnExpensesOnce(result.reason, sourcePath)
+    return result
+  }
+  const rows = parsed !== null && typeof parsed === 'object'
+    && parsed.sessions !== null && typeof parsed.sessions === 'object'
+    ? parsed.sessions
+    : null
+  if (rows === null || Array.isArray(rows)) {
+    result.reason = 'invalid'
+    warnExpensesOnce(result.reason, sourcePath)
+    return result
+  }
+  for (const [id, row] of Object.entries(rows)) {
+    if (row === null || typeof row !== 'object') continue
+    result.sessions[id] = {
+      costUsd: Number(row.costUsd) || 0,
+      subagent: row.subagent === true,
+    }
+  }
+  result.available = true
+  result.records = Object.keys(result.sessions).length
+  return result
+}
+
+/** Отсутствие архива — норма, о нём не шумим; битый/недоступный — один warn. */
+function warnExpensesOnce(reason, sourcePath) {
+  if (reason === 'missing') return
+  const key = reason === 'invalid' ? 'invalid' : 'unreadable'
+  if (warnedExpensesReasons.has(key)) return
+  warnedExpensesReasons.add(key)
+  const problem = key === 'invalid' ? 'повреждён (битый JSON)' : 'недоступен для чтения'
+  console.warn(`[dsh-compact] архив расходов dsh-expenses ${problem}: ${sourcePath}`)
 }
 
 /** Обойти элементы с ограничением параллельности: журналы бывают тяжёлыми. */
@@ -499,13 +551,24 @@ async function buildDigestReport(ctx, payload) {
     session.summary = entry.summary
   }
 
-  const archive = await readExpensesArchive()
-  const digest = buildDigest({ period, now, sessions: active, archive })
+  const expenses = await readExpensesArchive()
+  const digest = buildDigest({ period, now, sessions: active, expenses })
   return {
     ...digest,
-    expensesRecords: Object.keys(archive).length,
+    expenses: describeExpenses(expenses),
+    expensesRecords: expenses.records,
     journalsRead: plan.length,
     journalsSkipped: toRead.length - plan.length,
+  }
+}
+
+/** Короткий статус источника трат для ответов `/digest` и `/state`. */
+function describeExpenses(expenses) {
+  return {
+    available: expenses.available === true,
+    reason: asString(expenses.reason),
+    sourcePath: asString(expenses.sourcePath),
+    records: Number(expenses.records) || 0,
   }
 }
 

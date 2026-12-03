@@ -198,6 +198,14 @@ const DIGEST = {
   markdown: '# Дайджест дня · 29.11.2026\n\n- сессий: 5\n\n## Сессии\n1. **Сборка плагина** — 20 мин',
 }
 
+/** Ответ дайджеста, когда dsh-expenses не установлен: трат нет, блок пропущен. */
+const DIGEST_NO_EXPENSES = {
+  ...DIGEST,
+  expenses: { available: false, reason: 'missing', records: 0, sourcePath: 'C:\\Users\\x\\.dsh\\dsh-expenses\\sessions.json' },
+  totals: { ...DIGEST.totals, costUsd: 0 },
+  markdown: '# Дайджест дня · 29.11.2026\n\n- сессий: 5\n\n## Сессии\n1. **Сборка плагина** — 20 мин',
+}
+
 const EXPORT = {
   ok: true,
   sessionId: 'abc12345',
@@ -332,6 +340,41 @@ test('дайджест: результат, метрики и копирован
   assert.equal(copy.props.style.background, 'transparent')
   const pre = nodes.find((node) => node.type === 'pre' && textsOf(node).join('\n').includes('# Дайджест дня'))
   assert.ok(pre, 'Markdown дайджеста отрисован')
+})
+
+test('дайджест без dsh-expenses: траты «—», подсказка, без красной ошибки', () => {
+  const { nodes } = renderFeature({ tab: 'digest', digestResult: DIGEST_NO_EXPENSES })
+  const metrics = nodes.filter((node) => String(node.props?.['data-dsh-compact-chip'] ?? '').startsWith('digest-'))
+  assert.equal(metrics.length, 4, 'метрики на месте, траты не исчезают бесследно')
+  const spend = metrics.find((node) => node.props['data-dsh-compact-chip'] === 'digest-spend')
+  assert.ok(spend, 'метрика трат есть')
+  const text = textsOf(spend).join('')
+  assert.ok(text.includes('—'), 'вместо суммы — прочерк')
+  assert.ok(!text.includes('$'), 'нулевой суммы нет')
+  assert.equal(spend.props.style.color, 'var(--dsw-alias-label-secondary)', 'нейтральный тон вместо зелёного')
+  assert.ok(
+    nodes.some((node) => textsOf(node).includes('t:digestSpendUnavailable')),
+    'подсказка «плагин не установлен/нет данных»',
+  )
+  assert.ok(
+    nodes.some((node) => textsOf(node).includes('t:digestSourceUnavailable')),
+    'вместо строки источника — нейтральное пояснение',
+  )
+  assert.ok(!nodes.some((node) => textsOf(node).includes('t:digestSourceSpend')), 'строки источника трат нет')
+  assert.ok(!nodes.some((node) => textsOf(node).includes('t:digestError')), 'ошибки нет')
+})
+
+test('дайджест до сборки: state без dsh-expenses даёт подсказку, а не ошибку', () => {
+  const state = {
+    sessions: [SESSION],
+    zstd: true,
+    settings: { minBudget: 300, maxBudget: 200000 },
+    expenses: { available: false, reason: 'missing', records: 0 },
+  }
+  const { nodes } = renderFeature({ tab: 'digest', state })
+  assert.ok(nodes.some((node) => textsOf(node).includes('t:digestSourceUnavailable')), 'пояснение вместо строки источника')
+  assert.ok(nodes.some((node) => textsOf(node).includes('t:digestSpendUnavailable')), 'подсказка про расходы')
+  assert.ok(!nodes.some((node) => textsOf(node).includes('t:digestError')), 'красной ошибки нет')
 })
 
 test('дайджест: выбран «вчера», результат сбрасывается', () => {
@@ -488,6 +531,7 @@ test('словари: новые ключи есть в en и ru, наборы �
     'tabCompress', 'tabDigest', 'tabExport', 'tabDisk', 'tabsLabel',
     'periodToday', 'periodYesterday', 'periodWeek',
     'digestBuild', 'digestEmpty', 'digestCopyTitle', 'digestSource',
+    'digestSourceUnavailable', 'digestSpendUnavailable',
     'exportBuild', 'exportDownload', 'exportCopyTitle', 'exportSize', 'exportTruncated', 'exportResultLabel',
     'hintDigest', 'hintExport', 'hintDisk',
     'diskBuild', 'diskHint', 'diskTop', 'diskRecommendations', 'diskReadonly', 'diskEmpty', 'diskFilesTotal',

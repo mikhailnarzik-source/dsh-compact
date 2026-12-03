@@ -248,13 +248,44 @@ test('дайджест: пустой период и отсутствие арх
   assert.equal(empty.totals.sessions, 0)
   assert.equal(empty.totals.costUsd, 0)
   assert.ok(empty.markdown.includes('за период сессий нет'))
-  assert.ok(empty.markdown.includes('трат за период нет'))
   assert.ok(empty.markdown.includes('сессий субагентов за период нет'))
-  assert.ok(empty.markdown.includes('архив расходов не найден'))
+  assert.ok(!empty.markdown.includes('## Траты'), 'без источника расходов раздела трат нет')
+  assert.ok(!empty.markdown.includes('трат за период нет'), 'строки трат нет без источника')
+  assert.ok(empty.markdown.includes('плагин dsh-expenses не установлен'), 'нейтральная подсказка вместо ошибки')
 
   const withoutArchive = buildDigest({ period: 'today', now: NOW, sessions: digestSessions() })
   assert.equal(withoutArchive.totals.costUsd, 0)
-  assert.ok(withoutArchive.markdown.includes('архив расходов не найден'))
+  assert.deepEqual(withoutArchive.expenses, { available: false, reason: 'missing', records: 0 })
+  assert.ok(!withoutArchive.markdown.includes('## Траты'), 'блок трат отсутствует, остальные разделы на месте')
+  assert.ok(withoutArchive.markdown.includes('## Сессии'))
+  assert.ok(withoutArchive.markdown.includes('## Субагенты'))
+  assert.ok(withoutArchive.markdown.includes('## Примечания'))
+  assert.ok(withoutArchive.markdown.includes('плагин dsh-expenses не установлен'), 'подсказка нейтральная')
+  assert.ok(!withoutArchive.markdown.includes('архив расходов не найден'), 'нет «ошибки» из-за отсутствия соседа')
+})
+
+test('дайджест: статус источника трат — битый и пустой архив', () => {
+  const broken = buildDigest({
+    period: 'today',
+    now: NOW,
+    sessions: digestSessions(),
+    expenses: { available: false, reason: 'invalid', records: 0, sessions: {} },
+  })
+  assert.equal(broken.expenses.available, false)
+  assert.equal(broken.expenses.reason, 'invalid')
+  assert.equal(broken.totals.costUsd, 0)
+  assert.ok(!broken.markdown.includes('## Траты'), 'битый архив — блока трат нет')
+  assert.ok(broken.markdown.includes('повреждён'), 'причина видна в примечаниях')
+
+  const emptyArchive = buildDigest({
+    period: 'today',
+    now: NOW,
+    sessions: digestSessions(),
+    expenses: { available: true, reason: '', records: 0, sessions: {} },
+  })
+  assert.equal(emptyArchive.expenses.available, true)
+  assert.ok(emptyArchive.markdown.includes('## Траты'), 'источник есть — раздел на месте')
+  assert.ok(emptyArchive.markdown.includes('архив расходов пуст'), 'пустой архив — нейтральная пометка')
 })
 
 test('вложения: имена из путей attachments и аргументов инструментов', () => {

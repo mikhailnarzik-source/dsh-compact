@@ -184,7 +184,17 @@ async function setup(options = {}) {
 
   const expensesDir = join(home, 'dsh-expenses')
   await mkdir(expensesDir, { recursive: true })
-  if (options.expenses !== false) {
+  if (options.expenses === 'broken') {
+    await writeFile(join(expensesDir, 'sessions.json'), '{ "version": 1, "sessions": {', 'utf8')
+  } else if (options.expenses === 'bom') {
+    await writeFile(join(expensesDir, 'sessions.json'), `\uFEFF${JSON.stringify({
+      version: 1,
+      sessions: { 'session-a': { costUsd: 0.25, subagent: false } },
+    })}`, 'utf8')
+  } else if (options.expenses === 'directory') {
+    // Каталог вместо файла: readFile падает (EISDIR), дайджест обязан выжить.
+    await mkdir(join(expensesDir, 'sessions.json'), { recursive: true })
+  } else if (options.expenses !== false) {
     await writeFile(join(expensesDir, 'sessions.json'), JSON.stringify({
       version: 1,
       sessions: {
@@ -272,6 +282,10 @@ test('дайджест: сегодняшние сессии, траты и ит�
     assert.equal(body.totals.costUsd, 0.25)
     assert.ok(body.totals.durationMs > 0)
     assert.equal(body.expensesRecords, 3)
+    assert.equal(body.expenses.available, true)
+    assert.equal(body.expenses.records, 3)
+    assert.equal(body.expenses.reason, '')
+    assert.ok(String(body.expenses.sourcePath).includes('dsh-expenses'), 'путь источника виден в статусе')
     assert.equal(body.sessions.length, 1)
     assert.equal(body.sessions[0].id, 'session-a')
     assert.equal(body.sessions[0].title, 'Сборка дайджеста')
@@ -313,7 +327,7 @@ test('дайджест: вчера, семь дней и неизвестный 
   }
 })
 
-test('дайджест: без архива расходов траты нулевые, отчёт не падает', async () => {
+test('дайджест: без dsh-expenses трат нет, остальные разделы работают', async () => {
   const env = await setup({ expenses: false })
   try {
     const { status, body } = await callRoute(env.routes, '/api/dsh-compact/digest', { period: 'today' })
@@ -321,9 +335,91 @@ test('дайджест: без архива расходов траты нуле
     assert.equal(body.ok, true)
     assert.equal(body.totals.costUsd, 0)
     assert.equal(body.expensesRecords, 0)
-    assert.ok(body.markdown.includes('архив расходов не найден'))
+    assert.equal(body.expenses.available, false)
+    assert.equal(body.expenses.reason, 'missing')
+    assert.equal(body.expenses.records, 0)
+    assert.ok(String(body.expenses.sourcePath).endsWith('sessions.json'), 'путь источника известен')
+    assert.ok(!body.markdown.includes('## Траты'), 'блока трат нет без источника')
+    assert.ok(!body.markdown.includes('источник: архив'), 'строки источника трат нет')
+    for (const heading of ['## Сессии', '## Субагенты', '## Примечания']) {
+      assert.ok(body.markdown.includes(heading), `нет раздела «${heading}»`)
+    }
+    assert.ok(body.markdown.includes('плагин dsh-expenses не установлен'), 'нейтральная подсказка вместо ошибки')
+    assert.ok(!body.markdown.includes('архив расходов не найден'), 'нет сообщения об ошибке')
   } finally {
     await env.cleanup()
+  }
+})
+
+test('дайджест: битый JSON архива — available:false без throw', async () => {
+  const env = await setup({ expenses: 'broken' })
+  try {
+    const { status, body } = await callRoute(env.routes, '/api/dsh-compact/digest', { period: 'today' })
+    assert.equal(status, 200)
+    assert.equal(body.ok, true)
+    assert.equal(body.expenses.available, false)
+    assert.equal(body.expenses.reason, 'invalid')
+    assert.equal(body.expenses.records, 0)
+    assert.ok(!body.markdown.includes('## Траты'))
+    assert.ok(body.markdown.includes('повреждён'), 'причина повреждения видна')
+    assert.ok(body.markdown.includes('## Сессии'))
+  } finally {
+    await env.cleanup()
+  }
+})
+
+test('дайджест: архив с BOM читается, траты учитываются', async () => {
+  const env = await setup({ expenses: 'bom' })
+  try {
+    const { status, body } = await callRoute(env.routes, '/api/dsh-compact/digest', { period: 'today' })
+    assert.equal(status, 200)
+    assert.equal(body.ok, true)
+    assert.equal(body.expenses.available, true)
+    assert.equal(body.expenses.records, 1)
+    assert.equal(body.totals.costUsd, 0.25)
+    assert.ok(body.markdown.includes('## Траты'), 'источник читается — раздел трат на месте')
+    assert.ok(body.markdown.includes('$0,25'))
+  } finally {
+    await env.cleanup()
+  }
+})
+
+test('дайджест: архив не читается как файл — отчёт выживает', async () => {
+  const env = await setup({ expenses: 'directory' })
+  try {
+    const { status, body } = await callRoute(env.routes, '/api/dsh-compact/digest', { period: 'today' })
+    assert.equal(status, 200)
+    assert.equal(body.ok, true)
+    assert.equal(body.expenses.available, false)
+    assert.equal(body.expenses.reason, 'unreadable')
+    assert.ok(!body.markdown.includes('## Траты'))
+    assert.ok(body.markdown.includes('недоступен'), 'причина недоступности видна')
+  } finally {
+    await env.cleanup()
+  }
+})
+
+test('state: статус источника трат — без dsh-expenses доступен как метаданные', async () => {
+  const without = await setup({ expenses: false })
+  try {
+    const { status, body } = await callRoute(without.routes, '/api/dsh-compact/state', {})
+    assert.equal(status, 200)
+    assert.equal(body.ok, true)
+    assert.equal(body.expenses.available, false)
+    assert.equal(body.expenses.reason, 'missing')
+    assert.ok(Array.isArray(body.sessions), 'список сессий в state не сломан')
+    assert.ok(!('costUsd' in body.expenses), 'в статусе только метаданные источника')
+  } finally {
+    await without.cleanup()
+  }
+
+  const withArchive = await setup()
+  try {
+    const { body } = await callRoute(withArchive.routes, '/api/dsh-compact/state', {})
+    assert.equal(body.expenses.available, true)
+    assert.equal(body.expenses.records, 3)
+  } finally {
+    await withArchive.cleanup()
   }
 })
 

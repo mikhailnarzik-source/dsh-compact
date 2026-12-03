@@ -1,19 +1,20 @@
 /**
  * Живой прогон маршрутов новых отчётов на реальном `~/.dsh` — только чтение.
  *
- * Список сессий для `sessionPersistence` собирается из архива `dsh-expenses`
- * (id, заголовок, даты) и существующих журналов на диске. Ничего не пишется:
- * дайджест, экспорт и отчёт по диску работают в режиме read-only.
+ * Список сессий для `sessionPersistence` собирается из журналов на диске
+ * (id, заголовок, даты); архив расходов — необязательный источник: если
+ * `dsh-expenses` не установлен, инструмент всё равно проходит и печатает
+ * «источник трат: не установлен». Ничего не пишется: дайджест, экспорт и
+ * отчёт по диску работают в режиме read-only.
  *
  *   node tools/live-check.mjs
  */
-import { readdir, readFile, stat } from 'node:fs/promises'
-import { homedir } from 'node:os'
+import { readdir, stat } from 'node:fs/promises'
 import { join } from 'node:path'
 
-import { apply } from '../index.js'
+import { apply, dshHome, readExpensesArchive } from '../index.js'
 
-const HOME = join(homedir(), '.dsh')
+const HOME = dshHome()
 
 async function listLogs() {
   const root = join(HOME, 'sessions')
@@ -48,13 +49,9 @@ async function buildSnapshots() {
     const info = await stat(path)
     byId.set(id, { path, sizeBytes: info.size, mtime: info.mtimeMs })
   }
-  let archive = {}
-  try {
-    const parsed = JSON.parse(await readFile(join(HOME, 'dsh-expenses', 'sessions.json'), 'utf8'))
-    archive = parsed?.sessions ?? {}
-  } catch {
-    archive = {}
-  }
+  // Расходы берём через адаптер: отсутствие dsh-expenses — не ошибка.
+  const expenses = await readExpensesArchive()
+  const archive = expenses.available ? expenses.sessions : {}
   const snapshots = []
   for (const [id, log] of byId) {
     const row = archive[id] ?? {}
@@ -71,7 +68,7 @@ async function buildSnapshots() {
       eventCount: 0,
     })
   }
-  return { snapshots, archive }
+  return { snapshots, expenses }
 }
 
 function post(path, payload) {
@@ -85,7 +82,7 @@ function post(path, payload) {
 async function main() {
   const routes = new Map()
   const tools = new Map()
-  const { snapshots } = await buildSnapshots()
+  const { snapshots, expenses } = await buildSnapshots()
   const ctx = {
     effect(fn) { const dispose = fn(); return typeof dispose === 'function' ? dispose : () => {} },
     connection: { fetch: { register(options) { routes.set(options.path, options); return () => {} } } },
@@ -97,6 +94,7 @@ async function main() {
   }
   apply(ctx)
   console.log(`сессий в списке: ${snapshots.length}; маршрутов: ${routes.size}; инструмент: ${[...tools.keys()].join(', ')}`)
+  console.log(`источник трат: ${expenses.available ? `доступен, ${expenses.records} записей` : 'не установлен'} — ${expenses.sourcePath}`)
 
   const call = async (path, payload) => {
     const started = Date.now()
@@ -108,13 +106,17 @@ async function main() {
   for (const period of ['today', 'yesterday', '7d']) {
     const result = await call('/api/dsh-compact/digest', { period })
     const totals = result.body.totals ?? {}
-    console.log(`дайджест ${period}: status=${result.status} ок=${result.body.ok} за ${result.ms} мс · сессий ${totals.sessions} · субагентов ${totals.subagents} · траты $${Number(totals.costUsd ?? 0).toFixed(2)} · Markdown ${String(result.body.markdown ?? '').length} симв.`)
+    const spend = result.body.expenses ?? {}
+    const spendText = spend.available === true
+      ? `траты $${Number(totals.costUsd ?? 0).toFixed(2)}`
+      : 'траты — (источник не установлен)'
+    console.log(`дайджест ${period}: status=${result.status} ок=${result.body.ok} за ${result.ms} мс · сессий ${totals.sessions} · субагентов ${totals.subagents} · ${spendText} · Markdown ${String(result.body.markdown ?? '').length} симв.`)
     if (period === 'today') {
       const markdown = String(result.body.markdown ?? '')
       const sections = ['## Сессии', '## Траты', '## Субагенты', '## Примечания'].filter((heading) => markdown.includes(heading))
       console.log(`  разделы: ${sections.join(', ') || 'нет'}`)
       const withSummary = (result.body.sessions ?? []).filter((session) => (session.done ?? []).length > 0).length
-      console.log(`  сессий с итогом: ${withSummary} · архив расходов: ${result.body.expensesRecords} записей`)
+      console.log(`  сессий с итогом: ${withSummary} · источник трат: ${spend.available === true ? `${spend.records} записей` : `не установлен (${spend.reason ?? 'missing'})`}`)
     }
   }
 

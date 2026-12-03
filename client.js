@@ -136,6 +136,8 @@ window.__ModuleLoader__.load({
       digestSourceSummary: 'Outcome lines taken from the local compact summary.',
       digestSourceSpend: 'Spending from the dsh-expenses archive — read-only.',
       digestSourceSubagents: 'Subagent sessions are counted separately.',
+      digestSourceUnavailable: 'The dsh-expenses plugin is not installed or has no data — the spending section is skipped.',
+      digestSpendUnavailable: 'Spending: dsh-expenses is not installed or has no data.',
       statusReadyDigest: 'Digest ready',
       statusReadyExport: 'Export ready',
       statusReadyDisk: 'Report ready',
@@ -250,6 +252,8 @@ window.__ModuleLoader__.load({
       digestSourceSummary: 'Итоги берутся из локальной выжимки dsh-compact.',
       digestSourceSpend: 'Траты — из архива dsh-expenses, только чтение.',
       digestSourceSubagents: 'Сессии субагентов считаются отдельной цифрой.',
+      digestSourceUnavailable: 'Плагин dsh-expenses не установлен или нет данных — раздел трат пропускается.',
+      digestSpendUnavailable: 'Расходы: плагин dsh-expenses не установлен или нет данных.',
       statusReadyDigest: 'Дайджест готов',
       statusReadyExport: 'Экспорт готов',
       statusReadyDisk: 'Отчёт готов',
@@ -1298,6 +1302,23 @@ window.__ModuleLoader__.load({
 
       /** Карточки страницы «Дайджест»: период и готовый Markdown. */
       const digestTotals = digestResult !== null && typeof digestResult.totals === 'object' ? digestResult.totals : null
+      // Источник трат необязателен: host отдаёт `expenses.available:false`, когда
+      // dsh-expenses не установлен. Старый ответ без поля считаем доступным.
+      // До сборки дайджеста статус берём из `/state`, после — из ответа `/digest`.
+      const digestExpenses = digestResult !== null && typeof digestResult.expenses === 'object' && digestResult.expenses !== null
+        ? digestResult.expenses
+        : null
+      const stateExpenses = state !== null && typeof state === 'object' && typeof state.expenses === 'object' && state.expenses !== null
+        ? state.expenses
+        : null
+      const spendStatus = digestExpenses ?? stateExpenses
+      const spendAvailable = spendStatus === null || spendStatus.available !== false
+      const digestSourceKeys = [
+        'digestSourceSessions',
+        'digestSourceSummary',
+        spendAvailable ? 'digestSourceSpend' : 'digestSpendUnavailable',
+        'digestSourceSubagents',
+      ]
       const digestMetrics = digestTotals === null
         ? null
         : h(
@@ -1306,7 +1327,12 @@ window.__ModuleLoader__.load({
             metricChip('digest-sessions', t('digestSessions'), countText(digestTotals.sessions), 'brand'),
             metricChip('digest-subagents', t('digestSubagents'), countText(digestTotals.subagents), 'muted'),
             metricChip('digest-duration', t('digestDuration'), durationText(digestTotals.durationMs), 'muted'),
-            metricChip('digest-spend', t('digestSpend'), moneyText(digestTotals.costUsd), 'ok'),
+            metricChip(
+              'digest-spend',
+              t('digestSpend'),
+              spendAvailable ? moneyText(digestTotals.costUsd) : '—',
+              spendAvailable ? 'ok' : 'muted',
+            ),
           )
 
       const digestCards = [
@@ -1349,11 +1375,11 @@ window.__ModuleLoader__.load({
               digestBusy ? t('digestBuilding') : t('digestBuild'),
             ),
           ),
-          h('span', { style: UI.paragraph }, t('digestSource')),
+          h('span', { style: UI.paragraph }, t(spendAvailable ? 'digestSource' : 'digestSourceUnavailable')),
           h(
             'ul',
             { style: UI.list, 'data-dsh-digest-sources': 'list' },
-            ...['digestSourceSessions', 'digestSourceSummary', 'digestSourceSpend', 'digestSourceSubagents'].map((key) => h(
+            ...digestSourceKeys.map((key) => h(
               'li',
               { key, style: UI.listItem },
               t(key),
