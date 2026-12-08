@@ -1,6 +1,6 @@
 {
   "name": "dsh-compact",
-  "version": "1.0.24",
+  "version": "1.0.25",
   "description": "Сжатие длинного диалога без нейросети: локальная выжимка из журнала сессии DSH",
   "type": "module",
   "license": "MIT",

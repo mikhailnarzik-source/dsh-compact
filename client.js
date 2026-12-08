@@ -743,7 +743,6 @@ window.__ModuleLoader__.load({
 
     function sessionLabel(session, t) {
       const title = typeof session.title === 'string' && session.title !== '' ? session.title : t('untitled')
-      const id = typeof session.id === 'string' ? session.id.slice(0, 8) : ''
       let date = ''
       if (Number.isFinite(Number(session.createdAt)) && Number(session.createdAt) > 0) {
         try {
@@ -754,7 +753,6 @@ window.__ModuleLoader__.load({
       }
       const parts = [title]
       if (date !== '') parts.push(date)
-      if (id !== '') parts.push(`#${id}`)
       return parts.join(' · ')
     }
 
