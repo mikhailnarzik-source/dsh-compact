@@ -151,15 +151,18 @@ async function setup(options = {}) {
   process.env.DSH_BACKUP_DIR = backup
 
   const now = Date.now()
+  const today = new Date(now)
+  today.setHours(0, 0, 0, 0)
+  const startToday = today.getTime()
   const descriptors = [
-    { id: 'session-a', title: 'Сборка дайджеста', cwd: 'E:\\DeepSeek Harness', createdAt: now - 2 * 3600_000, updatedAt: now - 3600_000 },
-    { id: 'session-b', title: 'Вчерашняя задача', cwd: 'E:\\DeepSeek Harness', createdAt: now - DAY - 2 * 3600_000, updatedAt: now - DAY - 3600_000 },
+    { id: 'session-a', title: 'Сборка дайджеста', cwd: 'E:\\DeepSeek Harness', createdAt: now - 3600_000, updatedAt: now },
+    { id: 'session-b', title: 'Вчерашняя задача', cwd: 'E:\\DeepSeek Harness', createdAt: startToday - 2 * 3600_000, updatedAt: startToday - 3600_000 },
     {
       id: 'session-sub',
       title: 'Субагент: тесты',
       cwd: 'E:\\DeepSeek Harness',
-      createdAt: now - DAY - 4 * 3600_000,
-      updatedAt: now - DAY - 2 * 3600_000,
+      createdAt: startToday - 3 * 3600_000,
+      updatedAt: startToday - 2 * 3600_000,
       origin: 'subagent',
       delegationDepth: 1,
     },

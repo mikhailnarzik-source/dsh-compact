@@ -298,6 +298,43 @@ test('zstd-журнал распаковывается по кадрам', { ski
   assert.ok(result.after <= DEFAULT_BUDGET)
 })
 
+test('команды: точные и почти одинаковые вызовы схлопываются в счётчик', () => {
+  const events = [
+    header(),
+    toolCall(2, 'c1', 'pwsh', { command: 'node --test test/compact.test.mjs' }),
+    toolCall(3, 'c2', 'pwsh', { command: 'node --test ./test/compact.test.mjs' }),
+    toolCall(4, 'c3', 'pwsh', { command: 'node --test test/compact.test.mjs' }),
+  ]
+  const result = compactText(fixtureText(events), { budget: DEFAULT_BUDGET })
+  const commands = section(result.markdown, 'Команды')
+  assert.match(commands, /pwsh/)
+  assert.match(commands, /×3/)
+})
+
+test('ошибки: после первых maxErrors строк достаточно найти ещё одну', () => {
+  const sentences = Array.from({ length: 12 }, (_, index) => `Ошибка ${index + 1}: сбой ${index + 1}.`)
+  const events = [header(), assistantEvent(2, sentences.join(' '))]
+  const result = compactText(fixtureText(events), { budget: DEFAULT_BUDGET })
+  const errors = section(result.markdown, 'Ошибки')
+  assert.equal((errors.match(/Ошибка \d+/g) ?? []).length, 6)
+  assert.match(errors, /есть ещё ошибки/)
+  assert.ok(!errors.includes('Ошибка 7:'))
+})
+
+test('тысячи уникальных команд обрабатываются за разумное время', () => {
+  const events = [header()]
+  for (let index = 0; index < 5000; index += 1) {
+    events.push(toolCall(index + 2, `bulk-${index}`, 'pwsh', { command: `echo unique-command-${index}` }))
+  }
+  const started = performance.now()
+  const result = compactText(fixtureText(events), { budget: DEFAULT_BUDGET })
+  const elapsed = performance.now() - started
+  assert.ok(elapsed < 3000, `сжатие 5000 команд заняло ${Math.round(elapsed)} мс`)
+  const commands = section(result.markdown, 'Команды')
+  assert.match(commands, /pwsh/)
+  assert.match(commands, /ещё \d+ команд/)
+})
+
 test('обычный JSONL (без сжатия) читается как журнал', () => {
   const text = fixtureText()
   assert.equal(decompressLog(Buffer.from(text, 'utf8')), text)
