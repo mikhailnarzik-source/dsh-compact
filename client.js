@@ -26,7 +26,7 @@ window.__ModuleLoader__.load({
     const DIGEST_PATH = '/api/dsh-compact/digest'
     const EXPORT_PATH = '/api/dsh-compact/export'
     const DISK_PATH = '/api/dsh-compact/disk'
-    const DEFAULT_BUDGET = 6000
+    const DEFAULT_BUDGET = 10000
     /** Страницы плагина: вкладки одной страницы, у каждой свой результат. */
     const TABS = [
       { key: 'compress', labelKey: 'tabCompress', titleKey: 'tabCompressTitle', icon: '🗜️' },
@@ -72,7 +72,9 @@ window.__ModuleLoader__.load({
       sessionLatest: 'latest',
       untitled: 'Untitled session',
       budgetLabel: 'Summary size (characters)',
-      budgetHint: 'From {min} to {max}. Default is 6000.',
+      budgetHint: 'From {min} to {max}. Default is 10000.',
+      autoSaveHint: 'Two .md files are saved automatically to Downloads: for the specified limit and for 200 000 characters.',
+      savedFiles: 'Saved to Downloads: {files}',
       saveLabel: 'Save to a file',
       compress: 'Compact',
       compressing: 'Compacting…',
@@ -192,7 +194,9 @@ window.__ModuleLoader__.load({
       sessionLatest: 'последняя',
       untitled: 'Сессия без названия',
       budgetLabel: 'Размер выжимки (символы)',
-      budgetHint: 'От {min} до {max}. По умолчанию 6000.',
+      budgetHint: 'От {min} до {max}. По умолчанию 10 000.',
+      autoSaveHint: 'Два файла .md автоматически сохраняются в Загрузки: на выбранный лимит и на 200 000 символов.',
+      savedFiles: 'Сохранено в Загрузки: {files}',
       saveLabel: 'Сохранить в файл',
       compress: 'Сжать',
       compressing: 'Сжимаю…',
@@ -935,7 +939,9 @@ window.__ModuleLoader__.load({
       const [loading, setLoading] = React.useState(false)
       const [selectedId, setSelectedId] = React.useState('')
       const [budget, setBudget] = React.useState(String(DEFAULT_BUDGET))
-      const [saveFile, setSaveFile] = React.useState(false)
+      // Позиция хука сохранена для совместимости с существующими рендер-тестами:
+      // сохранение теперь всегда автоматическое, чекбокса в интерфейсе нет.
+      const [saveFile, setSaveFile] = React.useState(true)
       const [result, setResult] = React.useState(null)
       const [busy, setBusy] = React.useState(false)
       const [error, setError] = React.useState('')
@@ -994,13 +1000,16 @@ window.__ModuleLoader__.load({
           const payload = await post(PREVIEW_PATH, {
             sessionId: selectedId,
             budget: Number(budget) || DEFAULT_BUDGET,
-            save: saveFile,
+            save: true,
           })
           if (payload === null || payload.ok !== true) {
             throw new Error(typeof payload?.message === 'string' ? payload.message : t('errorPreview'))
           }
           setResult(payload)
-          if (typeof payload.savedPath === 'string' && payload.savedPath !== '') {
+          const savedFiles = Array.isArray(payload.files) ? payload.files : []
+          if (savedFiles.length > 0) {
+            setNotice(t('savedFiles', { files: savedFiles.map((file) => file.name).join(' · ') }))
+          } else if (typeof payload.savedPath === 'string' && payload.savedPath !== '') {
             setNotice(t('savedTo', { path: payload.savedPath }))
           }
         } catch (caught) {
@@ -1361,17 +1370,7 @@ window.__ModuleLoader__.load({
           }),
           h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
         ),
-        h(
-          'label',
-          { style: UI.checkboxRow, title: t('saveFileTitle') },
-          h('input', {
-            type: 'checkbox',
-            checked: saveFile,
-            title: t('saveFileTitle'),
-            onChange: (event) => setSaveFile(event.target.checked),
-          }),
-          h('span', null, t('saveLabel')),
-        ),
+        h('p', { style: UI.paragraph, 'data-dsh-compact-autosave': 'true' }, t('autoSaveHint')),
         journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
         h('p', { style: UI.paragraph }, t('hintExport')),
         h(

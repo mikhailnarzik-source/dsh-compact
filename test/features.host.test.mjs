@@ -145,10 +145,13 @@ async function snapshotTree(root) {
 async function setup(options = {}) {
   const home = await mkdtemp(join(tmpdir(), 'dsh-compact-features-'))
   const backup = await mkdtemp(join(tmpdir(), 'dsh-compact-backup-'))
+  const downloads = await mkdtemp(join(tmpdir(), 'dsh-compact-downloads-'))
   const previousHome = process.env.DSH_HOME
   const previousBackup = process.env.DSH_BACKUP_DIR
+  const previousDownloads = process.env.DSH_COMPACT_DOWNLOAD_DIR
   process.env.DSH_HOME = home
   process.env.DSH_BACKUP_DIR = backup
+  process.env.DSH_COMPACT_DOWNLOAD_DIR = downloads
 
   const now = Date.now()
   const today = new Date(now)
@@ -235,6 +238,7 @@ async function setup(options = {}) {
   return {
     home,
     backup,
+    downloads,
     routes,
     tools,
     snapshots,
@@ -243,8 +247,11 @@ async function setup(options = {}) {
       else process.env.DSH_HOME = previousHome
       if (previousBackup === undefined) delete process.env.DSH_BACKUP_DIR
       else process.env.DSH_BACKUP_DIR = previousBackup
+      if (previousDownloads === undefined) delete process.env.DSH_COMPACT_DOWNLOAD_DIR
+      else process.env.DSH_COMPACT_DOWNLOAD_DIR = previousDownloads
       await rm(home, { recursive: true, force: true })
       await rm(backup, { recursive: true, force: true })
+      await rm(downloads, { recursive: true, force: true })
     },
   }
 }

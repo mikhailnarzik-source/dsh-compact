@@ -6,9 +6,10 @@
  *  - постоянных настроек нет: бюджет и «сохранить в файл» приходят аргументами
  *    инструмента `dialog_compact`, в файл плагин их не пишет (в `/state`
  *    отдаются только пределы, а не сохранённые значения);
- *  - единственная запись на диск — выжимка `~/.dsh/dsh-compact/<session-id>.md`,
- *    производный кэш из журнала сессии: он большой, у каждого свой, и легко
- *    пересобирается, поэтому в профиль не объявляется.
+ *  - единственные записи на диск — две выжимки `.md` в папке Загрузки
+ *    пользователя (название сессии + лимит символов), производный результат
+ *    из журнала сессии: он большой, у каждого свой, и легко пересобирается,
+ *    поэтому в профиль не объявляется.
  * Поэтому `files` — пустой массив; тест сторожит это решение и проверяет по
  * коду, что других файлов у плагина не появилось.
  *
@@ -175,11 +176,11 @@ test('объявление пустое: постоянных файлов да�
   assert.ok(literals.some((name) => name.endsWith('.md')), 'сканер видит выжимку .md')
 })
 
-test('единственная запись на диск — выжимка .md в ~/.dsh/dsh-compact', async () => {
+test('единственная запись на диск — выжимки .md в Downloads по названию сессии и лимиту', async () => {
   const code = await sourceText()
   const writes = [...code.matchAll(/writeFile\s*\(/g)]
   assert.equal(writes.length, 1, 'ровно одна запись файла — сохранение выжимки')
-  assert.match(code, /join\(dshHome\(\), 'dsh-compact'\)/, 'каталог выжимок — ~/.dsh/dsh-compact')
-  assert.match(code, /safeFileName\(sessionId\)\}`?\.md/, 'имя файла выжимки — <session-id>.md')
-  assert.match(code, /writeFile\(path, markdown, 'utf8'\)/, 'пишется markdown выжимки')
+  assert.match(code, /join\(homedir\(\), 'Downloads'\)/, 'по умолчанию — ~/Downloads')
+  assert.match(code, /summaryFileName\(title, entry\.budget\)/, 'имя файла — название сессии и лимит символов')
+  assert.match(code, /writeFile\(path, entry\.markdown, 'utf8'\)/, 'пишется markdown выжимки')
 })

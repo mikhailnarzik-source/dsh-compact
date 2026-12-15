@@ -136,7 +136,7 @@ test('client: развёрнутая карточка показывает вы�
   const registration = loadClient()
   // Порядок useState в компоненте: open, state, loading, selectedId, budget,
   // saveFile, result, busy, error, notice.
-  const react = makeReact([true, null, false, '', '6000', false, null, false, '', ''])
+  const react = makeReact([true, null, false, '', '10000', true, null, false, '', ''])
   const module = registration.factory((name) => {
     if (name === 'react') return react
     throw new Error(`неожиданный require: ${name}`)
@@ -149,7 +149,8 @@ test('client: развёрнутая карточка показывает вы�
   const expanded = collectText(detail.component({ subject: { kind: 'bundle', pkg: { name: 'dsh-compact' } } })).join(' ')
   assert.ok(expanded.includes('t:sessionLabel'))
   assert.ok(expanded.includes('t:budgetLabel'))
-  assert.ok(expanded.includes('t:saveLabel'))
+  assert.ok(!expanded.includes('t:saveLabel'), 'галочки «Сохранить в файл» больше нет')
+  assert.ok(expanded.includes('t:autoSaveHint'))
   assert.ok(expanded.includes('t:compress'))
   assert.ok(expanded.includes('t:resultLabel'))
   assert.ok(expanded.includes('t:sessionsEmpty'))

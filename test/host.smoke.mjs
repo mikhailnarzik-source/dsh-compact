@@ -11,7 +11,7 @@ import { join } from 'node:path'
 import zlib from 'node:zlib'
 
 import { apply, inject, name } from '../index.js'
-import { ZSTD_AVAILABLE } from '../lib/compact.mjs'
+import { COPY_PREAMBLE, MAX_BUDGET, ZSTD_AVAILABLE } from '../lib/compact.mjs'
 
 const SESSION_ID = 'session-host-test'
 const TITLE = 'Сборка плагина'
@@ -122,8 +122,11 @@ function post(path, payload) {
 
 test('host-часть: маршруты, инструмент и сохранение выжимки', async () => {
   const home = await mkdtemp(join(tmpdir(), 'dsh-compact-test-'))
+  const downloads = await mkdtemp(join(tmpdir(), 'dsh-compact-downloads-'))
   const previousHome = process.env.DSH_HOME
+  const previousDownloads = process.env.DSH_COMPACT_DOWNLOAD_DIR
   process.env.DSH_HOME = home
+  process.env.DSH_COMPACT_DOWNLOAD_DIR = downloads
   try {
     const sessionDir = join(home, 'sessions', '--E-DeepSeek-Harness--', SESSION_ID)
     await mkdir(sessionDir, { recursive: true })
@@ -162,9 +165,11 @@ test('host-часть: маршруты, инструмент и сохране�
     assert.equal(state.latest.title, TITLE)
     assert.equal(state.sessions[0].cwd, CWD)
     assert.equal(state.zstd, ZSTD_AVAILABLE)
-    assert.equal(state.settings.budget, 6000)
+    assert.equal(state.settings.budget, 10000)
+    assert.equal(state.saveDir, downloads)
 
-    // preview: бюджет соблюдается, разделы на месте
+    // preview: бюджет 1500 соблюдается в первой выжимке; кнопка «Сжать»
+    // автоматически пишет две .md в Downloads — выбранный лимит и 200 000.
     const previewResponse = await routes.get('/api/dsh-compact/preview').fetch(post('/api/dsh-compact/preview', { budget: 1500 }))
     assert.equal(previewResponse.status, 200)
     const preview = await previewResponse.json()
@@ -172,6 +177,21 @@ test('host-часть: маршруты, инструмент и сохране�
     assert.equal(preview.sessionId, SESSION_ID)
     assert.ok(preview.after <= 1500)
     assert.ok(preview.before > preview.after)
+    assert.ok(preview.markdown.startsWith(`${COPY_PREAMBLE}\n\n# Выжимка диалога`))
+    assert.ok(preview.summary.startsWith('# Выжимка диалога'))
+    assert.equal(preview.files.length, 2)
+    assert.equal(preview.files[0].name, 'Сборка плагина - 1 500 символов.md')
+    assert.equal(preview.files[1].name, 'Сборка плагина - 200 000 символов.md')
+    assert.equal(preview.files[0].budget, 1500)
+    assert.equal(preview.files[1].budget, MAX_BUDGET)
+    assert.equal(preview.savedPath, preview.files[0].path)
+    assert.ok(preview.files.every((file) => file.path.startsWith(downloads)))
+    const firstSaved = await readFile(preview.files[0].path, 'utf8')
+    const secondSaved = await readFile(preview.files[1].path, 'utf8')
+    assert.ok(firstSaved.startsWith(COPY_PREAMBLE))
+    assert.ok(secondSaved.startsWith(COPY_PREAMBLE))
+    assert.ok(firstSaved.includes('## Задача'))
+    assert.ok(secondSaved.length >= firstSaved.length)
     for (const heading of ['Задача', 'Что сделано', 'Файлы', 'Команды', 'Открытые вопросы', 'Ошибки']) {
       assert.ok(preview.markdown.includes(`## ${heading}`), `нет раздела «${heading}»`)
     }
@@ -218,16 +238,22 @@ test('host-часть: маршруты, инструмент и сохране�
     assert.equal(value.sessionId, SESSION_ID)
     assert.ok(value.after <= 1200)
     assert.ok(typeof value.savedPath === 'string' && value.savedPath !== '')
+    assert.equal(value.files.length, 2)
+    assert.equal(value.files[0].name, 'Сборка плагина - 1 200 символов.md')
+    assert.equal(value.files[1].name, 'Сборка плагина - 200 000 символов.md')
     const saved = await readFile(value.savedPath, 'utf8')
     assert.equal(saved, value.markdown)
 
     const blocks = tool.output.render({}, value)
     assert.equal(blocks[0].type, 'text')
     assert.match(blocks[0].text, /было \d+ символов → стало \d+ символов/)
-    assert.match(blocks[0].text, /сохранено:/)
+    assert.equal((blocks[0].text.match(/сохранено:/g) ?? []).length, 2)
   } finally {
     if (previousHome === undefined) delete process.env.DSH_HOME
     else process.env.DSH_HOME = previousHome
+    if (previousDownloads === undefined) delete process.env.DSH_COMPACT_DOWNLOAD_DIR
+    else process.env.DSH_COMPACT_DOWNLOAD_DIR = previousDownloads
     await rm(home, { recursive: true, force: true })
+    await rm(downloads, { recursive: true, force: true })
   }
 })

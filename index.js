@@ -23,9 +23,12 @@ import {
   ZSTD_AVAILABLE,
   clampBudget,
   compactLog,
+  compactLogBudgets,
   decompressLog,
   extractTitleFromText,
   parseJsonl,
+  summaryFileName,
+  withCopyPreamble,
 } from './lib/compact.mjs'
 import {
   DIGEST_SESSION_LIMIT,
@@ -304,7 +307,7 @@ async function readState(ctx) {
     zstd: ZSTD_AVAILABLE,
     home: dshHome(),
     journalRoot: join(dshHome(), 'sessions'),
-    saveDir: join(dshHome(), 'dsh-compact'),
+    saveDir: downloadsDir(),
     expenses: describeExpenses(expenses),
     settings: { budget: DEFAULT_BUDGET, minBudget: MIN_BUDGET, maxBudget: MAX_BUDGET },
     total: sessions.length,
@@ -323,29 +326,56 @@ async function readLog(path) {
   return readFile(path)
 }
 
-/** Безопасное имя файла для сохранённой выжимки. */
+/**
+ * Папка загрузок пользователя. В тестах и для нестандартных установок её
+ * можно переопределить переменной DSH_COMPACT_DOWNLOAD_DIR.
+ */
+export function downloadsDir() {
+  const override = asString(process.env.DSH_COMPACT_DOWNLOAD_DIR).trim()
+  if (override !== '') return override
+  return join(homedir(), 'Downloads')
+}
+
+/** Безопасное имя файла для полного экспорта сессии (`<session-id>.md`). */
 function safeFileName(sessionId) {
   const cleaned = asString(sessionId).replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 120)
   return cleaned === '' ? 'session' : cleaned
 }
 
-/** Записать выжимку в `~/.dsh/dsh-compact/<session-id>.md`. */
-async function saveMarkdown(sessionId, markdown) {
-  const directory = join(dshHome(), 'dsh-compact')
+/**
+ * Записать пару выжимок в Downloads: выбранный пользователем лимит и
+ * фиксированный максимум 200 000 символов. Имя — название сессии + лимит.
+ */
+async function saveSummaryFiles(title, entries) {
+  const directory = downloadsDir()
   await mkdir(directory, { recursive: true })
-  const path = join(directory, `${safeFileName(sessionId)}.md`)
-  await writeFile(path, markdown, 'utf8')
-  return path
+  const used = new Set()
+  const files = []
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]
+    let name = summaryFileName(title, entry.budget)
+    if (used.has(name.toLowerCase())) {
+      const stem = name.slice(0, -3)
+      name = `${stem} (${index + 1}).md`
+    }
+    used.add(name.toLowerCase())
+    const path = join(directory, name)
+    await writeFile(path, entry.markdown, 'utf8')
+    files.push({ budget: entry.budget, name, path, chars: entry.chars })
+  }
+  return { directory, files }
 }
 
 /**
  * Построить выжимку: выбрать сессию, прочитать журнал, сжать и при желании
  * сохранить результат на диск.
  */
-async function buildPreview(ctx, payload, calling) {
+async function buildPreview(ctx, payload, calling, options = {}) {
   const explicitId = asString(payload?.sessionId).trim()
   const budget = clampBudget(payload?.budget ?? DEFAULT_BUDGET)
-  const save = payload?.save === true
+  // Кнопка «Сжать» сохраняет файлы всегда; явный save:false оставляет только
+  // предпросмотр. Инструмент агента без save файлы не создаёт.
+  const save = options.autoSave === true ? payload?.save !== false : payload?.save === true
 
   const sessions = await listSessions(ctx)
   if (sessions.length === 0) throw new Error('сессии не найдены: журналов в ~/.dsh/sessions пока нет')
@@ -356,21 +386,35 @@ async function buildPreview(ctx, payload, calling) {
 
   const bytes = await readLog(target.path)
   const title = target.title ?? await readTitle(target.path)
-  const result = compactLog(bytes, { budget, sessionId: target.id, title })
-
-  let savedPath
-  if (save) savedPath = await saveMarkdown(target.id, result.markdown)
+  const results = compactLogBudgets(bytes, save ? [budget, MAX_BUDGET] : [budget], {
+    sessionId: target.id,
+    title,
+  })
+  const result = results[0]
+  const markdown = withCopyPreamble(result.markdown)
 
   const response = {
     ok: true,
     sessionId: target.id,
     title: title ?? '',
-    markdown: result.markdown,
+    markdown,
+    summary: result.markdown,
     before: result.before,
     after: result.after,
     stats: result.stats,
   }
-  if (savedPath !== undefined) response.savedPath = savedPath
+  if (save) {
+    const maximum = results[1]
+    const saved = await saveSummaryFiles(title, [
+      { budget, markdown, chars: result.after },
+      { budget: MAX_BUDGET, markdown: withCopyPreamble(maximum.markdown), chars: maximum.after },
+    ])
+    response.downloadDir = saved.directory
+    response.files = saved.files
+    response.savedPath = saved.files[0].path
+    response.savedPaths = saved.files.map((file) => file.path)
+    response.maxAfter = maximum.after
+  }
   return response
 }
 
@@ -763,9 +807,22 @@ const TOOL_OUTPUT_SCHEMA = {
     sessionId: { type: 'string' },
     title: { type: 'string' },
     markdown: { type: 'string' },
+    summary: { type: 'string' },
     before: { type: 'number' },
     after: { type: 'number' },
     savedPath: { type: 'string' },
+    files: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          budget: { type: 'number' },
+          name: { type: 'string' },
+          path: { type: 'string' },
+          chars: { type: 'number' },
+        },
+      },
+    },
   },
   required: ['ok', 'markdown', 'before', 'after'],
 }
@@ -778,8 +835,15 @@ const TOOL_OUTPUT = {
     const before = Number(data.before) || 0
     const after = Number(data.after) || 0
     parts.push(`было ${before} символов → стало ${after} символов`)
-    const savedPath = asString(data.savedPath)
-    if (savedPath !== '') parts.push(`сохранено: ${savedPath}`)
+    const files = Array.isArray(data.files) ? data.files : []
+    for (const file of files) {
+      const savedPath = asString(file?.path)
+      if (savedPath !== '') parts.push(`сохранено: ${savedPath}`)
+    }
+    if (files.length === 0) {
+      const savedPath = asString(data.savedPath)
+      if (savedPath !== '') parts.push(`сохранено: ${savedPath}`)
+    }
     return [{ type: 'text', text: parts.join('\n').trim() }]
   },
 }
@@ -806,7 +870,7 @@ function createDialogCompactTool(ctx) {
         },
         save: {
           type: 'boolean',
-          description: 'Сохранить выжимку в ~/.dsh/dsh-compact/<session-id>.md.',
+          description: 'Сохранить две выжимки .md (выбранный лимит и 200 000 символов) в папку Загрузки.',
         },
       },
     },
@@ -824,10 +888,12 @@ function createDialogCompactTool(ctx) {
         sessionId: result.sessionId,
         title: result.title,
         markdown: result.markdown,
+        summary: result.summary,
         before: result.before,
         after: result.after,
       }
       if (result.savedPath !== undefined) value.savedPath = result.savedPath
+      if (Array.isArray(result.files)) value.files = result.files
       return value
     },
   }
@@ -858,7 +924,7 @@ export function apply(ctx) {
   route('preview', PREVIEW_PATH, async (request) => {
     try {
       const payload = await parseBody(request)
-      return json(await buildPreview(ctx, payload, undefined))
+      return json(await buildPreview(ctx, payload, undefined, { autoSave: true }))
     } catch (error) {
       return json({ ok: false, message: messageOf(error) }, 500)
     }

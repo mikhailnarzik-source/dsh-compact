@@ -123,7 +123,7 @@ function loadedStates() {
     { sessions: [{ id: 'abc12345', title: 'Тестовая сессия', createdAt: 1700000000000 }], zstd: true, settings: { minBudget: 300, maxBudget: 200000 } },
     false,
     'abc12345',
-    '6000',
+    '10000',
     false,
     { before: 1000, after: 250, markdown: '# Выжимка' },
     false,
@@ -255,9 +255,10 @@ test('«Дополнительно»: формат выжимки и служе�
   assert.ok(body, 'тело свёрнутого блока')
   assert.equal(body.props.hidden, true, 'тело скрыто атрибутом hidden')
   const bodyTexts = textsOf(body).join(' ')
-  for (const key of ['t:advancedHint', 't:budgetLabel', 't:saveLabel']) {
+  for (const key of ['t:advancedHint', 't:budgetLabel', 't:autoSaveHint']) {
     assert.ok(bodyTexts.includes(key), `в «Дополнительно» есть ${key}`)
   }
+  assert.ok(!nodes.some((node) => node.type === 'input' && node.props?.type === 'checkbox'), 'галочки сохранения больше нет — файлы пишутся автоматически')
   assert.ok(bodyTexts.includes('t:tabExport'), '«Экспорт» открывается из «Дополнительно»')
 
   // На виду — сессия и единственное основное действие «Сжать».
@@ -347,14 +348,15 @@ test('подсказки title у неочевидных действий', () =
   assert.equal(titleOf((node) => node.type === 'button' && node.props?.className === 'dshcm-page-refresh'), 't:refreshTitle')
   assert.equal(titleOf((node) => node.type === 'select'), 't:sessionTitle')
   assert.equal(titleOf((node) => node.type === 'input' && node.props?.type === 'number'), 't:budgetTitle')
-  assert.equal(titleOf((node) => node.type === 'input' && node.props?.type === 'checkbox'), 't:saveFileTitle')
   assert.equal(titleOf((node) => node.type === 'button' && textsOf(node).includes('t:compress')), 't:compressTitle')
   assert.equal(titleOf((node) => node.type === 'button' && textsOf(node).includes('t:copy')), 't:copyTitle')
 
   const dictionaries = renderDetail().locales[0].dictionaries
-  for (const key of ['refreshTitle', 'sessionTitle', 'budgetTitle', 'saveFileTitle', 'compressTitle', 'copyTitle']) {
+  for (const key of ['refreshTitle', 'sessionTitle', 'budgetTitle', 'compressTitle', 'copyTitle', 'autoSaveHint', 'savedFiles']) {
     assert.ok(key in dictionaries.en && key in dictionaries.ru, `нет ключа подсказки ${key}`)
   }
+  assert.match(dictionaries.ru.budgetHint, /10 000/)
+  assert.match(dictionaries.en.budgetHint, /10000/)
 })
 
 test('пустое состояние: иконка 32, текст и подсказка', () => {
@@ -371,7 +373,7 @@ test('чип показывает готовую выжимку и её счёт
     { sessions: [], zstd: true, settings: { minBudget: 300, maxBudget: 200000 } },
     false,
     '',
-    '6000',
+    '10000',
     false,
     { before: 1000, after: 250, markdown: '# Выжимка' },
     false,

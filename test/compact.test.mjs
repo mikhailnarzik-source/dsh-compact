@@ -14,19 +14,24 @@ import './client.smoke.mjs'
 import './panel.test.mjs'
 
 import {
+  COPY_PREAMBLE,
   DEFAULT_BUDGET,
   MAX_BUDGET,
   MIN_BUDGET,
   ZSTD_AVAILABLE,
   clampBudget,
   compactLog,
+  compactLogBudgets,
   compactText,
   decompressLog,
   extractMessages,
   extractPaths,
   isDecision,
   parseJsonl,
+  safeTitleForFile,
   similarText,
+  summaryFileName,
+  withCopyPreamble,
 } from '../lib/compact.mjs'
 
 const HEADINGS = ['Задача', 'Что сделано', 'Файлы', 'Команды', 'Открытые вопросы', 'Ошибки']
@@ -259,6 +264,49 @@ test('clampBudget приводит значение к допустимым гр
   assert.equal(clampBudget(100), MIN_BUDGET)
   assert.equal(clampBudget(10_000_000), MAX_BUDGET)
   assert.equal(clampBudget(Number.NaN), DEFAULT_BUDGET)
+})
+
+test('по умолчанию выжимка 10 000 символов, свой лимит принимается', () => {
+  assert.equal(DEFAULT_BUDGET, 10_000)
+  assert.equal(clampBudget(undefined), 10_000)
+  assert.equal(clampBudget(4321), 4321)
+  assert.equal(clampBudget(MAX_BUDGET), MAX_BUDGET)
+})
+
+test('шапка для копирования идёт строго перед текстом выжимки', () => {
+  assert.equal(
+    COPY_PREAMBLE,
+    'Прочитай выжимку ниже и используй её как память о прошлой работе.\n'
+    + 'Сначала кратко перечисли, что уже сделано и что осталось,\n'
+    + 'затем выполни следующую задачу: <ваша новая задача>.',
+  )
+  const summary = '# Выжимка диалога\n\n## Задача\n- тест\n'
+  const text = withCopyPreamble(summary)
+  assert.ok(text.startsWith(`${COPY_PREAMBLE}\n\n`))
+  assert.ok(text.endsWith(summary))
+})
+
+test('имя файла: название сессии и лимит символов, безопасно для файловой системы', () => {
+  assert.equal(
+    summaryFileName('Название_сессии - до 12/12/26', 10_000),
+    'Название_сессии - до 12.12.26 - 10 000 символов.md',
+  )
+  assert.equal(summaryFileName('Моя сессия: итог?', 200_000), 'Моя сессия_ итог_ - 200 000 символов.md')
+  assert.equal(safeTitleForFile('CON'), '_CON')
+  assert.equal(safeTitleForFile('  ...  '), 'Сессия без названия')
+  assert.ok(!/[<>:"/\\|?*]/.test(summaryFileName('a/b\\c:d*e?f"g<h>i|j', 5555)))
+  assert.equal(summaryFileName('', 300), 'Сессия без названия - 300 символов.md')
+})
+
+test('compactLogBudgets: одна распаковка — две выжимки с разными лимитами', () => {
+  const text = fixtureText()
+  const results = compactLogBudgets(Buffer.from(text, 'utf8'), [1200, 200_000])
+  assert.equal(results.length, 2)
+  assert.ok(results[0].after <= 1200)
+  assert.ok(results[1].after >= results[0].after)
+  assert.ok(results[1].markdown.includes('## Задача'))
+  assert.equal(results[0].before, text.length)
+  assert.equal(results[1].before, text.length)
 })
 
 test('пути и имена файлов извлекаются из текста и аргументов', () => {
