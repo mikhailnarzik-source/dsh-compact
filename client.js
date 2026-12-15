@@ -82,6 +82,7 @@ window.__ModuleLoader__.load({
       reduction: '{percent}% shorter',
       copy: 'Copy',
       copied: 'Summary copied to the clipboard',
+      copyFailed: 'Could not copy to the clipboard — select the text manually.',
       savedTo: 'Saved: {path}',
       loading: 'Loading sessions…',
       sessionsEmpty: 'No sessions yet — start a conversation.',
@@ -154,6 +155,7 @@ window.__ModuleLoader__.load({
       exportCopyTitle: 'Copy the full session Markdown',
       exportCopied: 'Export copied to the clipboard',
       exportDownloaded: 'Markdown file saved via the browser',
+      exportDownloadFailed: 'Could not save the file — the browser blocked the download.',
       exportSize: '{chars} characters · {bytes}',
       exportTruncated: 'Export shortened: {shown} of {total} messages shown.',
       exportBuildTitle: 'Collect the full session Markdown',
@@ -200,6 +202,7 @@ window.__ModuleLoader__.load({
       reduction: 'короче на {percent}%',
       copy: 'Скопировать',
       copied: 'Выжимка скопирована в буфер обмена',
+      copyFailed: 'Не удалось скопировать в буфер обмена — выделите текст вручную.',
       savedTo: 'Сохранено: {path}',
       loading: 'Загружаю список сессий…',
       sessionsEmpty: 'Сессий пока нет — начните диалог.',
@@ -272,6 +275,7 @@ window.__ModuleLoader__.load({
       exportCopyTitle: 'Скопировать полный Markdown сессии',
       exportCopied: 'Экспорт скопирован в буфер обмена',
       exportDownloaded: 'Markdown-файл сохранён браузером',
+      exportDownloadFailed: 'Не удалось сохранить файл — браузер заблокировал скачивание.',
       exportSize: '{chars} символов · {bytes}',
       exportTruncated: 'Экспорт сокращён: показаны {shown} из {total} сообщений.',
       exportBuildTitle: 'Собрать полный Markdown сессии',
@@ -656,6 +660,21 @@ window.__ModuleLoader__.load({
       return `${String(size.toFixed(digits)).replace('.0', '').replace('.', ',')} ${units[unit]}`
     }
 
+    /** Размер строки в UTF-8: кириллица занимает 2 байта, а не 1 символ. */
+    function utf8ByteLength(value) {
+      const text = String(value ?? '')
+      try {
+        if (typeof TextEncoder !== 'undefined') return new TextEncoder().encode(text).length
+      } catch {
+        // ниже — запасной подсчёт без TextEncoder
+      }
+      try {
+        return encodeURIComponent(text).replace(/%[0-9A-F]{2}/gi, 'x').length
+      } catch {
+        return text.length
+      }
+    }
+
     /** Длительность: `2 ч 12 мин`, `45 мин`, `12 с`. */
     function durationText(value) {
       const ms = Math.max(0, Number(value) || 0)
@@ -839,6 +858,8 @@ window.__ModuleLoader__.load({
       return h(
         'div',
         {
+          role: tone === 'error' ? 'alert' : 'status',
+          'aria-live': tone === 'error' ? 'assertive' : 'polite',
           style: {
             boxSizing: 'border-box',
             padding: '10px 12px',
@@ -994,9 +1015,11 @@ window.__ModuleLoader__.load({
         if (result === null) return
         try {
           await navigator.clipboard.writeText(result.markdown)
+          setError('')
           setNotice(t('copied'))
         } catch {
           setNotice('')
+          setError(t('copyFailed'))
         }
       }
 
@@ -1004,9 +1027,11 @@ window.__ModuleLoader__.load({
       const copyText = async (text, successKey) => {
         try {
           await navigator.clipboard.writeText(String(text ?? ''))
+          setError('')
           setNotice(t(successKey))
         } catch {
           setNotice('')
+          setError(t('copyFailed'))
         }
       }
 
@@ -1054,7 +1079,13 @@ window.__ModuleLoader__.load({
       const downloadExport = () => {
         if (exportResult === null) return
         const saved = downloadMarkdown(exportResult.fileName, exportResult.markdown)
-        setNotice(saved ? t('exportDownloaded') : '')
+        if (saved) {
+          setError('')
+          setNotice(t('exportDownloaded'))
+        } else {
+          setNotice('')
+          setError(t('exportDownloadFailed'))
+        }
       }
 
       /** «Обновить отчёт»: read-only сканирование областей на host. */
@@ -1136,6 +1167,7 @@ window.__ModuleLoader__.load({
           style: UI.select,
           value: selectedId,
           title: t('sessionTitle'),
+          'aria-label': t('sessionLabel'),
           onChange: (event) => chooseSession(event.target.value),
         },
         ...sessionOptions,
@@ -1324,6 +1356,7 @@ window.__ModuleLoader__.load({
             step: 500,
             value: budget,
             title: t('budgetTitle'),
+            'aria-label': t('budgetLabel'),
             onChange: (event) => setBudget(event.target.value),
           }),
           h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
@@ -1539,7 +1572,11 @@ window.__ModuleLoader__.load({
                 { style: UI.hint, 'data-dsh-compact-export-size': 'size' },
                 t('exportSize', {
                   chars: countText(exportResult.chars),
-                  bytes: sizeText(Math.max(0, Number(exportResult.chars) || 0)),
+                  bytes: sizeText(
+                    Number.isFinite(Number(exportResult.bytes)) && exportResult.bytes !== null && exportResult.bytes !== undefined
+                      ? Math.max(0, Number(exportResult.bytes))
+                      : utf8ByteLength(exportResult.markdown),
+                  ),
                 }),
               ),
           exportResult !== null && exportResult.truncated === true

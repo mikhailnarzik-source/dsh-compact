@@ -436,6 +436,7 @@ test('экспорт: полный Markdown сессии, имя файла и �
     assert.equal(body.title, 'Сборка дайджеста')
     assert.equal(body.fileName, 'session-a.md')
     assert.equal(body.chars, body.markdown.length)
+    assert.equal(body.bytes, Buffer.byteLength(body.markdown, 'utf8'))
     assert.equal(body.truncated, false)
     assert.match(body.markdown, /^# Сборка дайджеста/)
     for (const heading of ['## Итоги', '## Сообщения', '## Вложения', '## Файлы', '## Инструменты']) {

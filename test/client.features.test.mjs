@@ -561,7 +561,14 @@ test('форматирование: размеры, длительность и 
   const exportView = renderFeature({ tab: 'export', exportResult: { ...EXPORT, chars: 1234 } }, true)
   const size = exportView.nodes.find((node) => node.props?.['data-dsh-compact-export-size'] === 'size')
   const sizeText = textsOf(size).join('')
-  assert.equal(sizeText, '1 234 символов · 1,2 КБ', 'размер экспорта: символы и байты')
+  assert.equal(sizeText, '1 234 символов · 98 Б', 'размер экспорта: символы и настоящие UTF-8 байты Markdown, а не число символов')
+
+  const explicitBytes = renderFeature({
+    tab: 'export',
+    exportResult: { ...EXPORT, chars: 1234, bytes: 2048 },
+  }, true)
+  const explicitSize = explicitBytes.nodes.find((node) => node.props?.['data-dsh-compact-export-size'] === 'size')
+  assert.match(textsOf(explicitSize).join(''), /2 КБ/, 'host-поле bytes имеет приоритет')
 
   const digestView = renderFeature({ tab: 'digest', digestResult: DIGEST }, true)
   const spend = digestView.nodes.find((node) => node.props?.['data-dsh-compact-chip'] === 'digest-spend')

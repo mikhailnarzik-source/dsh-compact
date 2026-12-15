@@ -362,6 +362,8 @@ test('экспорт: заголовок, дата, итоги, сообщени
   assert.equal(result.stats.toolCalls, 3)
   assert.equal(result.stats.attachments, 1)
   assert.equal(result.chars, result.markdown.length)
+  assert.equal(result.bytes, Buffer.byteLength(result.markdown, 'utf8'))
+  assert.ok(result.bytes > result.chars, 'кириллица занимает больше байт, чем символов')
 })
 
 test('экспорт: длинные сообщения обрезаются, размер учитывается', () => {
