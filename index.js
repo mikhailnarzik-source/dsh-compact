@@ -13,6 +13,7 @@
  */
 import { readFileSync } from 'node:fs'
 import { mkdir, open, readFile, readdir, stat, writeFile } from 'node:fs/promises'
+import { randomUUID } from 'node:crypto'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 
@@ -30,6 +31,20 @@ import {
   summaryFileName,
   withCopyPreamble,
 } from './lib/compact.mjs'
+import {
+  HANDOFF_BUDGET,
+  HANDOFF_MAX_SCAN_BYTES,
+  HANDOFF_SOURCE_KIND,
+  extractPendingHandoffs,
+  handoffMessage,
+  rotationTitles,
+  uniqueSessionTitle,
+} from './lib/rotation.mjs'
+import {
+  deleteHandoffRecord,
+  listHandoffRecords,
+  saveHandoffRecord,
+} from './lib/handoff-journal.mjs'
 import {
   DIGEST_SESSION_LIMIT,
   DISK_TOP,
@@ -54,6 +69,8 @@ const PREVIEW_PATH = '/api/dsh-compact/preview'
 const DIGEST_PATH = '/api/dsh-compact/digest'
 const EXPORT_PATH = '/api/dsh-compact/export'
 const DISK_PATH = '/api/dsh-compact/disk'
+const ACTION_PATH = '/api/dsh-compact/action'
+const ROTATION_ACTIONS = new Set(['compress', 'archive', 'new', 'delete'])
 
 /** Предел размера сжатого журнала: защита от случайного гигантского файла. */
 const MAX_LOG_BYTES = 192 * 1024 * 1024
@@ -161,6 +178,7 @@ async function listSessions(ctx) {
       eventCount: Number(snapshot?.eventCount) || 0,
       root: !isSubagent(header),
       origin: asString(header.origin),
+      agentPreset: asString(header.agentPreset),
     })
   }
   await Promise.all(sessions.map(async (session) => {
@@ -277,7 +295,7 @@ function resolveSession(sessions, explicitId, calling) {
   return ranked[0]
 }
 
-function describeSession(session) {
+function describeSession(session, archived = false) {
   return {
     id: session.id,
     title: session.title ?? '',
@@ -288,13 +306,73 @@ function describeSession(session) {
     sizeBytes: session.sizeBytes,
     eventCount: session.eventCount,
     root: session.root,
+    archived,
   }
+}
+
+/** Прочитать актуальные названия всех сессий: нужно для уникальности имён. */
+async function listTitledSessions(ctx) {
+  const sessions = await listSessions(ctx)
+  await attachTitles(sessions, sessions.length)
+  return sessions
+}
+
+/** Найти рабочее пространство сессии и реестр архивных меток. */
+function workspaceState(ctx) {
+  const registry = ctx.get('workspaceRegistry')
+  const workspaces = typeof registry?.list === 'function' ? registry.list() : []
+  const archived = new Set(Array.isArray(registry?.archivedSessionIds) ? registry.archivedSessionIds : [])
+  return { registry, workspaces: Array.isArray(workspaces) ? workspaces : [], archived }
+}
+
+/** Сессия с отложенным handoff: небольшой журнал переигрывается без запуска модели. */
+async function readPendingHandoffs(ctx, sessions, records = []) {
+  const query = ctx.get('sessionQuery')
+  const found = []
+  const scanned = new Map()
+  for (const session of sessions) {
+    if (session.root === false || session.readable === false) continue
+    if (Number(session.sizeBytes) > HANDOFF_MAX_SCAN_BYTES) continue
+    let events
+    try {
+      if (query !== undefined && typeof query.readSession === 'function') {
+        events = (await query.readSession(session.id))?.events
+      } else if (Number(session.sizeBytes) <= HANDOFF_MAX_SCAN_BYTES) {
+        events = parseJsonl(decompressLog(await readFile(session.path)))
+      }
+    } catch {
+      events = undefined
+    }
+    const pending = extractPendingHandoffs(Array.isArray(events) ? events : [])
+    if (pending.length === 0) continue
+    const title = session.title ?? await readTitle(session.path)
+    scanned.set(session.id, pending)
+    for (const item of pending) {
+      found.push({
+        sessionId: session.id,
+        title,
+        cwd: session.cwd,
+        ...item,
+      })
+    }
+  }
+  // Завершённый локальный журнал больше не нужен, когда handoff забрали
+  // первым сообщением или сессию удалили. Незавершённые записи сохраняем.
+  for (const record of records) {
+    if (record.status === 'delivered' && !scanned.has(record.targetSessionId)) {
+      await deleteHandoffRecord(dshHome(), record.id).catch(() => false)
+    }
+  }
+  return found
 }
 
 /** Доступность плагина для карточки: сессии, пути, настройки. */
 async function readState(ctx) {
   const sessions = await listSessions(ctx)
   const withTitles = await attachTitles(sessions, SESSION_LIMIT)
+  const { archived } = workspaceState(ctx)
+  const records = await listHandoffRecords(dshHome()).catch(() => [])
+  const pendingHandoffs = await readPendingHandoffs(ctx, sessions, records)
   const latest = withTitles[0]
   const projectSessions = latest === undefined
     ? 0
@@ -314,7 +392,19 @@ async function readState(ctx) {
     project: latest?.cwd ?? '',
     projectSessions,
     latest: latest === undefined ? null : describeSession(latest),
-    sessions: withTitles.map(describeSession),
+    sessions: withTitles.map((session) => describeSession(session, archived.has(session.id))),
+    pendingHandoffs,
+    unfinishedHandoffs: records
+      .filter((record) => record.status !== 'delivered')
+      .map((record) => ({
+        id: record.id,
+        sourceSessionId: record.sourceSessionId,
+        sourceTitle: record.sourceTitle,
+        targetSessionId: record.targetSessionId,
+        targetTitle: record.targetTitle,
+        status: record.status,
+        createdAt: record.createdAt,
+      })),
   }
 }
 
@@ -405,10 +495,13 @@ async function buildPreview(ctx, payload, calling, options = {}) {
   }
   if (save) {
     const maximum = results[1]
-    const saved = await saveSummaryFiles(title, [
-      { budget, markdown, chars: result.after },
-      { budget: MAX_BUDGET, markdown: withCopyPreamble(maximum.markdown), chars: maximum.after },
-    ])
+    const entries = options.omitShortFile === true
+      ? [{ budget: MAX_BUDGET, markdown: withCopyPreamble(maximum.markdown), chars: maximum.after }]
+      : [
+          { budget, markdown, chars: result.after },
+          { budget: MAX_BUDGET, markdown: withCopyPreamble(maximum.markdown), chars: maximum.after },
+        ]
+    const saved = await saveSummaryFiles(title, entries)
     response.downloadDir = saved.directory
     response.files = saved.files
     response.savedPath = saved.files[0].path
@@ -800,6 +893,274 @@ async function scanDisk() {
 }
 
 /** Схема успешного значения инструмента. */
+// --- ротация сессии после сжатия -------------------------------------------
+
+function requireService(ctx, key, methods = []) {
+  const service = ctx.get(key)
+  if (service === undefined || service === null) throw new Error(`сервис ${key} недоступен`)
+  for (const method of methods) {
+    if (typeof service[method] !== 'function') throw new Error(`сервис ${key}.${method} недоступен`)
+  }
+  return service
+}
+
+async function titledTarget(ctx, payload) {
+  const sessions = await listTitledSessions(ctx)
+  const target = resolveSession(sessions, asString(payload?.sessionId).trim(), undefined)
+  if (target === undefined) throw new Error('сессия не найдена')
+  return { sessions, target }
+}
+
+function nextActiveSession(sessions, target, archived, pendingIds) {
+  return sessions.find((session) => session.id !== target.id
+    && session.root !== false
+    && session.readable !== false
+    && samePath(session.cwd, target.cwd)
+    && !archived.has(session.id)
+    && !pendingIds.has(session.id)) ?? null
+}
+
+async function archiveWithRotation(ctx, target, sessions, now) {
+  const { registry, archived } = workspaceState(ctx)
+  if (registry === undefined || typeof registry.archiveSession !== 'function') {
+    throw new Error('архивирование недоступно: сервис workspaceRegistry не поддерживает архив')
+  }
+  if (archived.has(target.id)) throw new Error('сессия уже находится в архиве')
+  const controller = requireService(ctx, 'sessionController', ['rename'])
+  const titles = rotationTitles(target.title, now)
+  const archiveTitle = uniqueSessionTitle(
+    titles.archiveTitle,
+    sessions.filter((session) => session.id !== target.id).map((session) => session.title),
+  )
+  const originalTitle = target.title ?? ''
+  let renamed = false
+  try {
+    if (originalTitle !== archiveTitle) {
+      await controller.rename({ sessionId: target.id, title: archiveTitle })
+      renamed = true
+    }
+    await registry.archiveSession(target.id)
+  } catch (error) {
+    if (renamed && originalTitle !== '') {
+      await controller.rename({ sessionId: target.id, title: originalTitle }).catch(() => {})
+    }
+    throw error
+  }
+  target.title = archiveTitle
+  archived.add(target.id)
+  const pending = await readPendingHandoffs(ctx, sessions).catch(() => [])
+  const pendingIds = new Set(pending.map((item) => item.sessionId))
+  const next = nextActiveSession(sessions, target, archived, pendingIds)
+  const workspace = workspaceState(ctx).workspaces.find((item) => item.sessionIds?.includes(target.id))
+  return {
+    status: 'archived',
+    previousTitle: originalTitle,
+    archiveTitle,
+    nextSessionId: next?.id ?? null,
+    workspaceId: workspace?.id ?? null,
+  }
+}
+
+function recordPreview(record) {
+  return {
+    ...record.preview,
+    action: 'new',
+    rotation: {
+      sourceSessionId: record.sourceSessionId,
+      archivedTitle: record.archiveTitle,
+      archiveTitle: record.archiveTitle,
+      newTitle: record.newTitle,
+      newSessionId: record.targetSessionId,
+      newSessionTitle: record.newTitle,
+      workspaceId: record.workspaceId,
+      nextSessionId: null,
+      handoffId: record.id,
+      handoffChars: record.handoffChars,
+      summaryChars: record.summaryChars,
+    },
+  }
+}
+
+async function continueHandoff(ctx, record) {
+  const home = dshHome()
+  const save = async (status) => {
+    record.status = status
+    record.updatedAt = new Date().toISOString()
+    await saveHandoffRecord(home, record)
+  }
+  const controller = requireService(ctx, 'sessionController', ['rename', 'create', 'resolveAgent'])
+  const registry = requireService(ctx, 'workspaceRegistry', ['archiveSession'])
+  if (record.status === 'prepared') {
+    if (record.originalTitle !== record.archiveTitle) {
+      await controller.rename({ sessionId: record.sourceSessionId, title: record.archiveTitle })
+    }
+    await registry.archiveSession(record.sourceSessionId)
+    await save('archived')
+  }
+  if (record.status === 'archived') {
+    const known = (await listSessions(ctx)).find((session) => session.id === record.targetSessionId)
+    let newId = record.targetSessionId
+    if (known === undefined) {
+      const created = await controller.create({
+        ...(record.workspaceId ? { workspaceId: record.workspaceId } : { cwd: record.cwd }),
+        ...(record.agentPreset ? { agentPreset: record.agentPreset } : {}),
+        sessionId: record.targetSessionId,
+      })
+      newId = created.sessionId
+      record.targetSessionId = newId
+    }
+    const current = (await listSessions(ctx)).find((session) => session.id === newId)
+    if ((current?.title ?? '') !== record.newTitle) {
+      await controller.rename({ sessionId: newId, title: record.newTitle })
+    }
+    record.targetSessionId = newId
+    await save('created')
+  }
+  if (record.status === 'created') {
+    const resolved = await controller.resolveAgent(record.targetSessionId)
+    if (resolved?.error !== undefined) throw resolved.error
+    const agent = resolved?.agent
+    if (agent === undefined) throw new Error('новая сессия создана, но Agent недоступен')
+    const pending = Array.isArray(agent.inbox?.nextStep) ? agent.inbox.nextStep : []
+    const already = pending.some((message) => message?.id === record.messageId
+      || (message?.source?.kind === HANDOFF_SOURCE_KIND && message?.source?.handoffId === record.id))
+    if (!already) {
+      if (typeof agent.inject !== 'function') throw new Error('Agent.inject недоступен: контекст не перенесён')
+      agent.inject(record.message)
+    }
+    const sessionsService = requireService(ctx, 'sessions', ['flush'])
+    const flushed = await sessionsService.flush(agent.session)
+    if (flushed === false) throw new Error('не удалось сохранить перенос на диск (flush=false)')
+    const query = ctx.get('sessionQuery')
+    let verified = false
+    if (query !== undefined && typeof query.readSession === 'function') {
+      const snapshot = await query.readSession(record.targetSessionId)
+      verified = extractPendingHandoffs(snapshot?.events).some((item) =>
+        item.messageId === record.messageId || item.handoffId === record.id)
+    } else if (Array.isArray(agent.inbox?.nextStep)) {
+      verified = agent.inbox.nextStep.some((message) => message?.id === record.messageId)
+    }
+    if (!verified) throw new Error('после flush перенос не найден в журнале новой сессии')
+    await save('delivered')
+  }
+  return recordPreview(record)
+}
+
+async function startNewHandoff(ctx, target, sessions, payload) {
+  const home = dshHome()
+  const records = await listHandoffRecords(home).catch(() => [])
+  const existing = records
+    .filter((record) => record.action === 'new' && record.sourceSessionId === target.id && record.status !== 'delivered')
+    .sort((left, right) => String(right.createdAt).localeCompare(String(left.createdAt)))[0]
+  if (existing !== undefined) return continueHandoff(ctx, existing)
+  const { archived, workspaces } = workspaceState(ctx)
+  if (archived.has(target.id)) throw new Error('сессия уже находится в архиве')
+  requireService(ctx, 'sessionController', ['rename', 'create', 'resolveAgent'])
+  requireService(ctx, 'workspaceRegistry', ['archiveSession'])
+  requireService(ctx, 'sessions', ['flush'])
+  const now = new Date()
+  const preview = await buildPreview(
+    ctx,
+    { ...payload, sessionId: target.id, budget: HANDOFF_BUDGET, save: true },
+    undefined,
+    { autoSave: true, omitShortFile: true },
+  )
+  // У только что переименованной/холостой сессии журнал может быть ещё не
+  // дописан в момент первого stat. buildPreview уже прочитал его свежим —
+  // используем это имя как авторитетное, чтобы не получить шаблон «Сессия».
+  if (!target.title && preview.title) target.title = preview.title
+  const titles = rotationTitles(target.title, now)
+  const others = sessions.filter((session) => session.id !== target.id)
+  const archiveTitle = uniqueSessionTitle(titles.archiveTitle, others.map((session) => session.title))
+  const newTitle = uniqueSessionTitle(titles.newTitle, [...others.map((session) => session.title), archiveTitle])
+  const id = `h-${randomUUID()}`
+  const messageId = randomUUID()
+  const targetSessionId = `session-${randomUUID()}`
+  const message = handoffMessage({
+    handoffId: id,
+    messageId,
+    sourceSessionId: target.id,
+    sourceTitle: target.title,
+    targetTitle: newTitle,
+    summaryMarkdown: preview.summary,
+    createdAt: now,
+  })
+  const workspace = workspaces.find((item) => Array.isArray(item.sessionIds) && item.sessionIds.includes(target.id))
+  const record = {
+    version: 1,
+    action: 'new',
+    id,
+    messageId,
+    sourceSessionId: target.id,
+    sourceTitle: target.title ?? '',
+    originalTitle: target.title ?? '',
+    archiveTitle,
+    targetTitle: newTitle,
+    newTitle,
+    targetSessionId,
+    workspaceId: workspace?.id ?? null,
+    cwd: target.cwd,
+    agentPreset: target.agentPreset || undefined,
+    createdAt: now.toISOString(),
+    updatedAt: now.toISOString(),
+    status: 'prepared',
+    summaryChars: preview.after,
+    handoffChars: message.source.textChars,
+    message,
+    preview: {
+      ok: true,
+      sessionId: preview.sessionId,
+      title: preview.title,
+      markdown: preview.markdown,
+      summary: preview.summary,
+      before: preview.before,
+      after: preview.after,
+      stats: preview.stats,
+      ...(preview.downloadDir === undefined ? {} : { downloadDir: preview.downloadDir }),
+      ...(preview.files === undefined ? {} : { files: preview.files }),
+      ...(preview.savedPath === undefined ? {} : { savedPath: preview.savedPath }),
+      ...(preview.savedPaths === undefined ? {} : { savedPaths: preview.savedPaths }),
+      ...(preview.maxAfter === undefined ? {} : { maxAfter: preview.maxAfter }),
+    },
+  }
+  await saveHandoffRecord(home, record)
+  return continueHandoff(ctx, record)
+}
+
+/**
+ * Четыре действия кнопки «Сжать». Первые три полностью выполняются на Host;
+ * удаление после успешного сохранения файлов запускает UI через штатный
+ * маршрут dsh-sessions (единственный владелец tombstone и облачной очистки).
+ */
+export async function runCompactAction(ctx, payload) {
+  const action = asString(payload?.action).trim() || 'compress'
+  if (!ROTATION_ACTIONS.has(action)) throw new Error(`неизвестное действие: ${action}`)
+  const budget = clampBudget(payload?.budget ?? DEFAULT_BUDGET)
+  if (action === 'compress') {
+    return {
+      ...await buildPreview(ctx, { ...payload, save: true }, undefined, { autoSave: true }),
+      action: 'compress',
+    }
+  }
+  const { sessions, target } = await titledTarget(ctx, payload)
+  if (action === 'delete') {
+    return {
+      ...await buildPreview(ctx, { ...payload, save: true }, undefined, { autoSave: true }),
+      action: 'delete',
+      deleteEndpoint: '/api/session-delete/delete',
+    }
+  }
+  if (action === 'archive') {
+    const { archived } = workspaceState(ctx)
+    if (archived.has(target.id)) throw new Error('сессия уже находится в архиве')
+    const preview = await buildPreview(ctx, { ...payload, save: true }, undefined, { autoSave: true })
+    if (!target.title && preview.title) target.title = preview.title
+    const rotation = await archiveWithRotation(ctx, target, sessions, new Date())
+    return { ...preview, action: 'archive', rotation }
+  }
+  return startNewHandoff(ctx, target, sessions, { ...payload, budget: HANDOFF_BUDGET })
+}
+
 const TOOL_OUTPUT_SCHEMA = {
   type: 'object',
   properties: {
@@ -925,6 +1286,15 @@ export function apply(ctx) {
     try {
       const payload = await parseBody(request)
       return json(await buildPreview(ctx, payload, undefined, { autoSave: true }))
+    } catch (error) {
+      return json({ ok: false, message: messageOf(error) }, 500)
+    }
+  })
+
+  route('action', ACTION_PATH, async (request) => {
+    try {
+      const payload = await parseBody(request)
+      return json(await runCompactAction(ctx, payload))
     } catch (error) {
       return json({ ok: false, message: messageOf(error) }, 500)
     }

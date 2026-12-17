@@ -190,9 +190,13 @@ test('main-панель: ключ plugin-compact, шапка и настройк
   const icon = tree.nodes.find((node) => node.props?.style?.width === 52 && node.props?.style?.height === 52)
   assert.ok(icon, 'нет квадрата-иконки 52×52')
 
-  // Настройки плагина на месте: те же карточки-секции, что в plugins.detail.section.
-  assert.ok(tree.texts.includes('t:settingsLabel'), 'нет секции «Параметры»')
-  assert.ok(tree.texts.includes('t:resultLabel'), 'нет секции «Предпросмотр выжимки»')
+  // Рабочий экран на месте: тот же вертикальный блок настроек, что и в detail.
+  assert.ok(tree.texts.includes('t:settingsLabel'), 'нет секции выбора сессии и размера')
+  assert.ok(
+    tree.nodes.some((node) => node.props?.className === 'dshcm-page-stack'),
+    'нет вертикального рабочего стола',
+  )
+  assert.ok(!tree.texts.includes('t:resultLabel'), 'пустая карточка предпросмотра скрыта до сжатия')
   assert.ok(
     tree.nodes.some((node) => node.props?.className === 'dshcm-page-grid'),
     'нет сетки настроек',
@@ -214,10 +218,11 @@ test('main-панель: ключ plugin-compact, шапка и настройк
   assert.equal(refresh.props.style.borderRadius, 10)
   assert.equal(refresh.props.title, 't:refreshTitle', 'у «Обновить» есть подсказка')
   assert.equal(typeof refresh.props.onClick, 'function')
-  const cards = tree.nodes.find((node) => node.props?.className === 'dshcm-page-cards')
-  assert.ok(cards, 'карточки панели не собраны в сетку')
-  assert.equal(cards.props.style.display, 'grid')
-  assert.equal(cards.props.style.gridTemplateColumns, 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))')
+  const stack = tree.nodes.find((node) => node.props?.className === 'dshcm-page-stack')
+  assert.ok(stack, 'карточки панели не собраны в рабочий стол')
+  assert.equal(stack.props.style.display, 'flex')
+  assert.equal(stack.props.style.flexDirection, 'column')
+  assert.equal(stack.props.style.gap, 16)
   // Свёрнутый шеврон в панели не нужен: открывать/сворачивать нечего.
   assert.equal(tree.nodes.some((node) => node.props?.className === 'dshcm-page-icon'), false)
 

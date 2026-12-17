@@ -241,13 +241,13 @@ const DISK = {
   ],
 }
 
-test('вкладки: 32/10, активная — мягкая заливка brand, «экспорт» — из «Дополнительно»', () => {
+test('вкладки: все четыре раздела равноправны, 32/10, активная — мягкая заливка brand', () => {
   const { nodes } = renderFeature()
   const tabs = nodes.filter((node) => node.props?.['data-dsh-compact-tab'] !== undefined)
   assert.deepEqual(
     tabs.map((node) => node.props['data-dsh-compact-tab']),
-    ['compress', 'digest', 'disk', 'export'],
-    'на виду «Сжатие», «Дайджест» и «Диск», «Экспорт» — в свёрнутом «Дополнительно»',
+    ['compress', 'digest', 'export', 'disk'],
+    'на виду «Сжатие», «Дайджест», «Экспорт» и «Диск»',
   )
   for (const tab of tabs) {
     assert.equal(tab.type, 'button', 'вкладка — кнопка')
@@ -266,7 +266,7 @@ test('вкладки: 32/10, активная — мягкая заливка br
   assert.equal(inactive.props['aria-selected'], 'false')
   assert.equal(inactive.props.style.background, 'transparent')
   const exportEntry = tabs.find((node) => node.props['data-dsh-compact-tab'] === 'export')
-  assert.equal(exportEntry.props['aria-selected'], 'false', 'экспорт — не активная вкладка на «Сжатии»')
+  assert.equal(exportEntry.props['aria-selected'], 'false', 'экспорт доступен, но не активен на «Сжатии»')
   assert.ok(textsOf(exportEntry).includes('t:tabExport'), 'подпись «Экспорт»')
 
   const list = nodes.find((node) => node.props?.role === 'tablist')
@@ -277,13 +277,13 @@ test('вкладки: 32/10, активная — мягкая заливка br
     assert.ok(nodes.some((node) => textsOf(node).includes(`t:${key}`)), `нет подписи ${key}`)
   }
 
-  // На самой странице экспорта вкладка возвращается в общий ряд и активна.
+  // На самой странице экспорта тот же полный ряд, активна его вкладка.
   const exportPageTabs = renderFeature({ tab: 'export' }).nodes
     .filter((node) => node.props?.['data-dsh-compact-tab'] !== undefined)
   assert.deepEqual(
     exportPageTabs.map((node) => node.props['data-dsh-compact-tab']),
     ['compress', 'digest', 'export', 'disk'],
-    'на странице экспорта вкладка снова в ряду',
+    'на странице экспорта тот же ряд из четырёх вкладок',
   )
   const exportActive = exportPageTabs.find((node) => node.props['data-dsh-compact-tab'] === 'export')
   assert.equal(exportActive.props['aria-selected'], 'true', 'экспорт активен на своей странице')
@@ -508,17 +508,24 @@ test('адаптив вкладок: перенос, карточки и скр�
     'в дайджесте карточки не делят ряд пополам',
   )
 
-  // У «Сжатия» и «Диска» сетка карточек остаётся: там карточки одного ряда.
+  // У «Сжатия» — вертикальный рабочий стол: сессия, выбор действия и результат
+  // не делят ряд пополам и не оставляют пустую половину.
   const compress = renderFeature({ tab: 'compress' })
-  const compressGrid = compress.nodes.find((node) => node.props?.className === 'dshcm-page-cards')
-  assert.ok(compressGrid, 'у сжатия — сетка карточек')
-  assert.equal(compressGrid.props.style.alignItems, 'stretch')
-  assert.equal(compressGrid.props.style.gridTemplateColumns, 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))')
+  const compressStack = compress.nodes.find((node) => node.props?.className === 'dshcm-page-stack')
+  assert.ok(compressStack, 'у сжатия — вертикальный рабочий стол')
+  assert.equal(compressStack.props.style.display, 'flex')
+  assert.equal(compressStack.props.style.flexDirection, 'column')
+  assert.equal(compressStack.props.style.gap, 16)
+  assert.equal(
+    compress.nodes.filter((node) => node.props?.className === 'dshcm-page-cards').length,
+    0,
+    'на сжатии нет двухколоночной сетки карточек',
+  )
   const disk = renderFeature({ tab: 'disk', diskReport: DISK })
   assert.equal(
     disk.nodes.filter((node) => node.props?.className === 'dshcm-page-cards').length,
     1,
-    'у диска — один ряд из областей и топа',
+    'у диска остаётся один ряд из областей и топа',
   )
 })
 
@@ -555,6 +562,11 @@ test('словари: новые ключи есть в en и ru, наборы �
     assert.notEqual(dictionaries.en[key], '', `en.${key} пустой`)
     assert.notEqual(dictionaries.ru[key], '', `ru.${key} пустой`)
   }
+  for (const [lang, dictionary] of Object.entries(dictionaries)) {
+    assert.match(dictionary.journal, /\{path\}/, `${lang}.journal должен показывать путь журнала`)
+  }
+  const ruView = renderFeature({}, true)
+  assert.ok(ruView.texts.join(' ').includes(SESSION.path), 'ru: путь журнала виден в интерфейсе')
 })
 
 test('форматирование: размеры, длительность и деньги подставляются в подписи', () => {

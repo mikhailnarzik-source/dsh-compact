@@ -120,7 +120,7 @@ function pageCss(nodes) {
 function loadedStates() {
   return [
     true,
-    { sessions: [{ id: 'abc12345', title: 'Тестовая сессия', createdAt: 1700000000000 }], zstd: true, settings: { minBudget: 300, maxBudget: 200000 } },
+    { sessions: [{ id: 'abc12345', title: 'Тестовая сессия', createdAt: 1700000000000, path: 'C:\\x\\session.jsonl' }], zstd: true, settings: { minBudget: 300, maxBudget: 200000 } },
     false,
     'abc12345',
     '10000',
@@ -242,7 +242,7 @@ test('контент: карточки-секции, кнопка primary 36/10 
   assert.equal(select.props.style.borderRadius, 9)
 })
 
-test('«Дополнительно»: формат выжимки и служебное свёрнуты, один primary CTA', () => {
+test('«Дополнительно»: только технические детали; бюджет и один primary CTA на виду', () => {
   const { nodes } = renderDetail(loadedStates())
   const toggle = nodes.find((node) => node.props?.className === 'dshcm-page-acc-toggle')
   assert.ok(toggle, 'нет свёрнутого блока «Дополнительно»')
@@ -255,17 +255,19 @@ test('«Дополнительно»: формат выжимки и служе�
   assert.ok(body, 'тело свёрнутого блока')
   assert.equal(body.props.hidden, true, 'тело скрыто атрибутом hidden')
   const bodyTexts = textsOf(body).join(' ')
-  for (const key of ['t:advancedHint', 't:budgetLabel', 't:autoSaveHint']) {
+  for (const key of ['t:advancedHint', 't:autoSaveHint', 't:journal']) {
     assert.ok(bodyTexts.includes(key), `в «Дополнительно» есть ${key}`)
   }
+  assert.ok(!bodyTexts.includes('t:budgetLabel'), 'бюджет перенесён в основной блок, а не спрятан')
   assert.ok(!nodes.some((node) => node.type === 'input' && node.props?.type === 'checkbox'), 'галочки сохранения больше нет — файлы пишутся автоматически')
-  assert.ok(bodyTexts.includes('t:tabExport'), '«Экспорт» открывается из «Дополнительно»')
+  assert.ok(!bodyTexts.includes('t:tabExport'), '«Экспорт» больше не спрятан в «Дополнительно»')
 
-  // На виду — сессия и единственное основное действие «Сжать».
+  // На виду — сессия, бюджет и единственное основное действие «Сжать».
   const primary = nodes.filter((node) => node.props?.className === 'dshcm-page-primary')
   assert.equal(primary.length, 1, 'один primary CTA')
   assert.ok(textsOf(primary[0]).includes('t:compress'))
   assert.ok(nodes.some((node) => node.type === 'select'), 'выбор сессии на виду')
+  assert.ok(nodes.some((node) => node.type === 'input' && node.props?.type === 'number'), 'бюджет на виду')
 })
 
 test('единая система кнопок: 36/32, радиус 10, мягкая заливка brand', () => {
@@ -311,13 +313,13 @@ test('адаптив: сетка auto-fit, перенос кнопок и дли
   assert.equal(grid.props.style.alignItems, 'stretch')
   assert.equal(grid.props.style.minWidth, 0)
 
-  // Карточки-секции на широком окне — в две колонки (№34): правая половина не пустая.
-  const cards = nodes.find((node) => node.props?.className === 'dshcm-page-cards')
-  assert.ok(cards, 'нет сетки карточек-секций')
-  assert.equal(cards.props.style.display, 'grid')
-  assert.equal(cards.props.style.gridTemplateColumns, 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))')
-  assert.equal(cards.props.style.alignItems, 'stretch')
-  assert.equal(cards.props.style.gap, 16)
+  // Рабочий стол сжатия — вертикальная последовательность во всю ширину:
+  // параметры, выбор действия и результат не оставляют пустую половину ряда.
+  const stack = nodes.find((node) => node.props?.className === 'dshcm-page-stack')
+  assert.ok(stack, 'нет вертикального рабочего стола')
+  assert.equal(stack.props.style.display, 'flex')
+  assert.equal(stack.props.style.flexDirection, 'column')
+  assert.equal(stack.props.style.gap, 16)
 
   const headRight = nodes.find((node) => node.props?.className === 'dshcm-page-head-right')
   assert.ok(headRight, 'правая часть шапки переносится')
@@ -332,7 +334,9 @@ test('адаптив: сетка auto-fit, перенос кнопок и дли
   assert.match(css, /\.dshcm-page\{overflow-wrap:anywhere;[^}]*overflow-y:auto[^}]*\}/, 'корень страницы прокручивается')
   assert.match(css, /\.dshcm-page-actions\{[^}]*flex-wrap:wrap/)
   assert.match(css, /\.dshcm-page-actions\{[^}]*margin-top:auto/, 'футер прижат к низу')
-  assert.match(css, /\.dshcm-page-cards\{[^}]*grid-template-columns:repeat\(auto-fit/, 'карточки — auto-fit по ширине')
+  assert.match(css, /\.dshcm-page-cards\{[^}]*grid-template-columns:repeat\(auto-fit/, 'диск по-прежнему использует auto-fit')
+  assert.match(css, /\.dshcm-action-grid\{[^}]*grid-template-columns:repeat\(2/, 'варианты действия стоят сеткой 2×2')
+  assert.match(css, /@media \(max-width: 640px\)\{[\s\S]*?\.dshcm-action-grid\{grid-template-columns:1fr !important;\}/, 'на 640 px варианты действия — в одну колонку')
   assert.match(css, /@media \(max-width: 900px\)/, 'адаптив 900 px на месте')
   assert.match(css, /\.dshcm-page-cards\{grid-template-columns:1fr !important;\}/, 'на 900 px — одна колонка')
   assert.match(css, /\.dshcm-page-subtitle\{text-align:justify;hyphens:auto;\}/, 'подзаголовок по ширине с переносами')

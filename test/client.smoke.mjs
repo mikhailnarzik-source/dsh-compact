@@ -99,7 +99,7 @@ test('client: фабрика, словари и регистрация карт�
     throw new Error(`неожиданный require: ${name}`)
   })
   // Массив создан в другом realm (vm), поэтому сравниваем приведённое значение.
-  assert.deepEqual([...module.inject], ['slots', 'locale'])
+  assert.deepEqual([...module.inject], ['slots', 'locale', 'uiWorkspace'])
   assert.equal(typeof module.apply, 'function')
 
   const { ctx, locales, slots } = makeClientContext()
@@ -152,6 +152,6 @@ test('client: развёрнутая карточка показывает вы�
   assert.ok(!expanded.includes('t:saveLabel'), 'галочки «Сохранить в файл» больше нет')
   assert.ok(expanded.includes('t:autoSaveHint'))
   assert.ok(expanded.includes('t:compress'))
-  assert.ok(expanded.includes('t:resultLabel'))
+  assert.ok(!expanded.includes('t:resultLabel'), 'пустая карточка результата не занимает экран до сжатия')
   assert.ok(expanded.includes('t:sessionsEmpty'))
 })

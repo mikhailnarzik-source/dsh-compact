@@ -26,6 +26,8 @@ window.__ModuleLoader__.load({
     const DIGEST_PATH = '/api/dsh-compact/digest'
     const EXPORT_PATH = '/api/dsh-compact/export'
     const DISK_PATH = '/api/dsh-compact/disk'
+    const ACTION_PATH = '/api/dsh-compact/action'
+    const DELETE_PATH = '/api/session-delete/delete'
     const DEFAULT_BUDGET = 10000
     /** Страницы плагина: вкладки одной страницы, у каждой свой результат. */
     const TABS = [
@@ -60,9 +62,9 @@ window.__ModuleLoader__.load({
 
     const en = {
       title: 'Dialog compaction',
-      panelSubtitle: 'Compress a long dialog locally.',
+      panelSubtitle: 'Compact, archive and transfer dialogs locally.',
       heading: 'Dialog compaction',
-      hint: 'Builds a short extractive summary of a session log — locally, without a neural network and without network requests.',
+      hint: 'Builds a short summary locally, then lets you keep the dialog, archive it, transfer context to a new session or delete it.',
       hintDigest: 'Digest: sessions of the period with their outcomes, spending and subagents — locally, without network.',
       hintExport: 'Full Markdown export of a session: messages, outcomes, attachments and files.',
       hintDisk: 'Disk hygiene: sizes of the sync mirror, quarantine, sessions, attachments and backups. Read-only.',
@@ -73,13 +75,20 @@ window.__ModuleLoader__.load({
       untitled: 'Untitled session',
       budgetLabel: 'Summary size (characters)',
       budgetHint: 'From {min} to {max}. Default is 10000.',
-      autoSaveHint: 'Two .md files are saved automatically to Downloads: for the specified limit and for 200 000 characters.',
+      autoSaveHint: 'Normally two .md files are saved to Downloads: for the specified limit and for 200 000 characters. When starting a new session with transferred context, only the long 200 000-character backup is saved.',
       savedFiles: 'Saved to Downloads: {files}',
       saveLabel: 'Save to a file',
       compress: 'Compact',
       compressing: 'Compacting…',
       resultLabel: 'Summary preview',
       resultEmpty: 'Choose a session and press “Compact”.',
+      sessionCreated: 'Created {date}',
+      sessionSize: 'Size {size}',
+      sessionEvents: 'Events: {count}',
+      sessionArchived: 'In archive',
+      budgetPresetsLabel: 'Quick sizes',
+      compressFoot: 'Markdown files are saved to Downloads automatically.',
+      archivedActionsHint: 'This session is already archived. Only compaction and deletion are available.',
       counters: 'was {before} characters → now {after} characters',
       reduction: '{percent}% shorter',
       copy: 'Copy',
@@ -100,9 +109,9 @@ window.__ModuleLoader__.load({
       saveFileTitle: 'Save the summary to a file',
       compressTitle: 'Build the summary of the selected session',
       copyTitle: 'Copy the summary to the clipboard',
-      settingsLabel: 'Parameters',
+      settingsLabel: 'Session and summary size',
       advancedTitle: 'More',
-      advancedHint: 'Summary format and service details are folded here; the session and the Compact button stay on top.',
+      advancedHint: 'Only technical details are folded here: where the journal and automatic files are, and what the limits are.',
       statusIdle: 'Ready',
       statusReady: 'Summary ready',
       statusError: 'Error',
@@ -179,12 +188,45 @@ window.__ModuleLoader__.load({
       diskTopEmpty: 'No large files found.',
       diskError: 'Could not build the disk report',
       diskNoAreas: 'Nothing measured yet.',
+      actionTitle: 'What should happen after compaction?',
+      actionIntro: 'Choose one scenario. The summary and files are created first; only then the session is archived, deleted or continued in a new dialog.',
+      actionCompress: 'Compact only',
+      actionCompressHint: 'Two .md files in Downloads as before. The session is not changed.',
+      actionArchive: 'Compact and archive',
+      actionArchiveHint: 'Rename, move to archive and open another active session (or a new blank one).',
+      actionNew: 'Compact, archive and start a new session',
+      actionNewHint: 'Archive, create a dated session and automatically transfer the 10 000-character summary. No model call and no tokens.',
+      actionDelete: 'Compact and delete',
+      actionDeleteHint: 'Create both files first, then ask for confirmation and delete the session locally and in the cloud. This cannot be undone.',
+      actionCancel: 'Cancel',
+      actionConfirmDeleteTitle: 'Delete the session permanently?',
+      actionConfirmDeleteText: 'Both summary files are already saved in Downloads. Permanently delete “{title}” locally and in the cloud? Only the summary files will remain.',
+      actionDeleteConfirm: 'Yes, delete permanently',
+      actionRunning: 'Working…',
+      archiveDone: 'Archived as “{title}”. Opening the next dialog.',
+      newDone: 'Created “{title}”. The summary of {chars} characters is queued and waiting for your first message — no tokens used. Detailed backup: {files}',
+      transferDoneTitle: 'Context transferred',
+      archiveDoneTitle: 'Session archived',
+      statusDismiss: 'Dismiss',
+      pendingState: 'Context transferred · waiting for the first message',
+      newOpenFailed: 'The session was created and the context was saved, but it could not be opened automatically. Use “Unfinished transfers” below.',
+      deleteDone: 'The session was deleted locally and in the cloud. Summary files remain in Downloads.',
+      deletePartial: 'The files are saved, but deletion was not fully confirmed: {message}',
+      deleteRetry: 'Retry deletion',
+      deleteUnavailable: 'Deletion via dsh-sessions is unavailable: {message}',
+      pendingTitle: 'Unfinished transfers',
+      pendingHint: 'These sessions already contain transferred context. DSH shows them as blank until the first message: open the right one here and continue, including after sync on another device.',
+      pendingOpen: 'Continue',
+      pendingOpenFailed: 'Could not open the session automatically.',
+      pendingMeta: '{chars} characters · source: {source}',
+      unfinishedTitle: 'There is an unfinished transfer: {title}. Select the source session and run “Compact, archive and start a new session” again.',
+      navUnavailable: 'Session navigation is unavailable.',
     }
     const ru = {
       title: 'Сжатие диалога',
-      panelSubtitle: 'Локальное сжатие длинного диалога.',
+      panelSubtitle: 'Сжатие, архивирование и перенос диалогов локально.',
       heading: 'Сжатие диалога',
-      hint: 'Строит короткую выжимку журнала сессии — локально, без нейросети и без сетевых запросов.',
+      hint: 'Строит короткую выжимку локально, а затем помогает оставить диалог, архивировать его, перенести контекст в новую сессию или удалить.',
       hintDigest: 'Дайджест дня: сессии периода с итогами, тратами и субагентами — локально, без сети.',
       hintExport: 'Полный экспорт сессии в Markdown: сообщения, итоги, вложения и файлы.',
       hintDisk: 'Гигиена диска: размеры зеркала, карантина, сессий, вложений и бэкапов. Только чтение.',
@@ -195,13 +237,20 @@ window.__ModuleLoader__.load({
       untitled: 'Сессия без названия',
       budgetLabel: 'Размер выжимки (символы)',
       budgetHint: 'От {min} до {max}. По умолчанию 10 000.',
-      autoSaveHint: 'Два файла .md автоматически сохраняются в Загрузки: на выбранный лимит и на 200 000 символов.',
+      autoSaveHint: 'Обычно в Загрузки сохраняются два файла .md: на выбранный лимит и на 200 000 символов. При создании новой сессии с переносом контекста сохраняется только подробный резервный файл на 200 000 символов.',
       savedFiles: 'Сохранено в Загрузки: {files}',
       saveLabel: 'Сохранить в файл',
       compress: 'Сжать',
       compressing: 'Сжимаю…',
       resultLabel: 'Предпросмотр выжимки',
       resultEmpty: 'Выберите сессию и нажмите «Сжать».',
+      sessionCreated: 'Создана {date}',
+      sessionSize: 'Размер {size}',
+      sessionEvents: 'Событий: {count}',
+      sessionArchived: 'В архиве',
+      budgetPresetsLabel: 'Быстрый выбор',
+      compressFoot: 'Файлы Markdown сохраняются в Загрузки автоматически.',
+      archivedActionsHint: 'Сессия уже в архиве. Доступны только сжатие и удаление.',
       counters: 'было {before} символов → стало {after} символов',
       reduction: 'короче на {percent}%',
       copy: 'Скопировать',
@@ -214,7 +263,7 @@ window.__ModuleLoader__.load({
       errorState: 'Не удалось загрузить список сессий',
       errorPreview: 'Не удалось построить выжимку',
       errorNetwork: 'Host-часть не ответила: {message}',
-      journal: 'Журнал сессии',
+      journal: 'Журнал сессии: {path}',
       refresh: 'Обновить',
       refreshTitle: 'Обновить список сессий и сбросить прошлую выжимку',
       sessionTitle: 'Выберите сессию для сжатия',
@@ -222,9 +271,9 @@ window.__ModuleLoader__.load({
       saveFileTitle: 'Сохранить выжимку в файл',
       compressTitle: 'Построить выжимку выбранной сессии',
       copyTitle: 'Скопировать выжимку в буфер обмена',
-      settingsLabel: 'Параметры',
+      settingsLabel: 'Сессия и размер выжимки',
       advancedTitle: 'Дополнительно',
-      advancedHint: 'Формат выжимки и служебные детали свёрнуты здесь; сессия и кнопка «Сжать» — на виду.',
+      advancedHint: 'Здесь только технические детали: где лежит журнал и автоматически сохранённые файлы, какие действуют ограничения.',
       statusIdle: 'Готово',
       statusReady: 'Выжимка готова',
       statusError: 'Ошибка',
@@ -301,6 +350,39 @@ window.__ModuleLoader__.load({
       diskTopEmpty: 'Крупных файлов не найдено.',
       diskError: 'Не удалось собрать отчёт по диску',
       diskNoAreas: 'Пока ничего не посчитано.',
+      actionTitle: 'Что сделать после сжатия?',
+      actionIntro: 'Выберите один сценарий. Сначала создаются выжимка и файлы; только затем сессия архивируется, удаляется или продолжается в новом диалоге.',
+      actionCompress: 'Только сжать',
+      actionCompressHint: 'Два файла .md в Загрузки, как раньше. Сессия не меняется.',
+      actionArchive: 'Сжать и архивировать',
+      actionArchiveHint: 'Переименовать, убрать в архив и открыть другую активную сессию или новый пустой диалог.',
+      actionNew: 'Сжать, архивировать и новая сессия',
+      actionNewHint: 'Архивировать, создать сессию с датой и автоматически перенести выжимку 10 000 символов. Без вызова модели и без токенов.',
+      actionDelete: 'Сжать и удалить',
+      actionDeleteHint: 'Сначала сохранить оба файла, затем запросить подтверждение и удалить сессию локально и из облака без возможности восстановления.',
+      actionCancel: 'Отмена',
+      actionConfirmDeleteTitle: 'Удалить сессию навсегда?',
+      actionConfirmDeleteText: 'Оба файла с выжимкой уже сохранены в Загрузки. Удалить «{title}» локально и из облака без возможности восстановления? Останутся только файлы с выжимкой.',
+      actionDeleteConfirm: 'Да, удалить навсегда',
+      actionRunning: 'Выполняю…',
+      archiveDone: 'Сессия переименована в «{title}» и убрана в архив. Открываю следующий диалог.',
+      newDone: 'Создана «{title}». Выжимка на {chars} символов уже в очереди и ждёт первого сообщения — токены не расходовались. Подробный бэкап: {files}',
+      transferDoneTitle: 'Контекст перенесён',
+      archiveDoneTitle: 'Сессия в архиве',
+      statusDismiss: 'Понятно',
+      pendingState: 'Контекст перенесён · ожидает первого сообщения',
+      newOpenFailed: 'Сессия создана и контекст сохранён, но открыть её автоматически не удалось. Она есть в разделе «Незавершённые переносы».',
+      deleteDone: 'Сессия удалена локально и из облака. Файлы с выжимкой остались в Загрузках.',
+      deletePartial: 'Файлы сохранены, но удаление подтверждено не полностью: {message}',
+      deleteRetry: 'Повторить удаление',
+      deleteUnavailable: 'Удаление через dsh-sessions недоступно: {message}',
+      pendingTitle: 'Незавершённые переносы',
+      pendingHint: 'В этих сессиях уже есть перенесённый контекст. DSH считает их пустыми до первого сообщения: откройте нужную здесь и продолжайте, в том числе после синхронизации на другом устройстве.',
+      pendingOpen: 'Продолжить',
+      pendingOpenFailed: 'Не удалось автоматически открыть сессию.',
+      pendingMeta: '{chars} символов · источник: {source}',
+      unfinishedTitle: 'Есть незавершённый перенос: {title}. Выберите исходную сессию и повторите «Сжать, архивировать и новая сессия».',
+      navUnavailable: 'Навигация по сессиям недоступна.',
     }
 
     /**
@@ -499,6 +581,75 @@ window.__ModuleLoader__.load({
         alignItems: 'stretch',
         minWidth: 0,
       },
+      stack: { display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 },
+      meta: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0, marginTop: 2 },
+      metaItem: {
+        boxSizing: 'border-box',
+        display: 'inline-flex',
+        alignItems: 'center',
+        minHeight: 24,
+        padding: '2px 8px',
+        borderRadius: 8,
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'color-mix(in srgb, var(--dsw-alias-label-primary) 5%, transparent)',
+        color: 'var(--dsw-alias-label-secondary)',
+        fontSize: 11.5,
+        lineHeight: 1.35,
+        overflowWrap: 'anywhere',
+      },
+      metaArchived: {
+        border: '1px solid color-mix(in srgb, var(--dsw-alias-state-warn-primary) 45%, var(--dsw-alias-border-l2))',
+        color: 'var(--dsw-alias-state-warn-primary)',
+      },
+      presets: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 },
+      presetActive: {
+        ...BTN.secondary,
+        height: 32,
+        padding: '0 10px',
+        border: '1px solid color-mix(in srgb, var(--dsw-alias-brand-primary) 55%, transparent)',
+        background: 'color-mix(in srgb, var(--dsw-alias-brand-primary) 14%, transparent)',
+        color: 'var(--dsw-alias-brand-primary)',
+      },
+      preset: { ...BTN.secondary, height: 32, padding: '0 10px' },
+      actionGrid: {
+        display: 'grid',
+        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+        gap: 10,
+        alignItems: 'stretch',
+        minWidth: 0,
+      },
+      actionOption: {
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        alignItems: 'flex-start',
+        gap: 8,
+        minWidth: 0,
+        padding: 12,
+        borderRadius: 12,
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'color-mix(in srgb, var(--dsw-alias-label-primary) 3%, transparent)',
+      },
+      actionOptionDanger: {
+        border: '1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 38%, var(--dsw-alias-border-l2))',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 5%, transparent)',
+      },
+      pendingRow: {
+        boxSizing: 'border-box',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'space-between',
+        gap: 12,
+        flexWrap: 'wrap',
+        minWidth: 0,
+        padding: 12,
+        borderRadius: 12,
+        border: '1px solid var(--dsw-alias-border-l2)',
+        background: 'color-mix(in srgb, var(--dsw-alias-state-success-primary) 5%, transparent)',
+      },
+      pendingMain: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 260px' },
+      pendingTitle: { fontSize: 13, fontWeight: 600, lineHeight: 1.4, color: 'var(--dsw-alias-label-primary)', overflowWrap: 'anywhere' },
+      pendingState: { fontSize: 12, fontWeight: 600, lineHeight: 1.4, color: 'var(--dsw-alias-state-success-primary)' },
       field: { display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0 },
       label: { fontSize: 12, fontWeight: 600, color: 'var(--dsw-alias-label-secondary)' },
       hint: { fontSize: 12, lineHeight: 1.5, color: 'var(--dsw-alias-label-tertiary)', overflowWrap: 'anywhere' },
@@ -618,8 +769,12 @@ window.__ModuleLoader__.load({
       '.dshcm-page-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap;min-width:0;margin-top:auto;}',
       '.dshcm-page-subtitle{text-align:justify;hyphens:auto;}',
       '.dshcm-page-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px;align-items:stretch;min-width:0;}',
+      '.dshcm-page-stack{display:flex;flex-direction:column;gap:16px;min-width:0;}',
+      '.dshcm-action-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:stretch;min-width:0;}',
+      '.dshcm-action-option .dshcm-page-primary,.dshcm-action-option .dshcm-page-button{max-width:100%;min-height:36px;height:auto !important;padding:6px 12px;line-height:1.25;white-space:normal !important;text-align:center;}',
+      '.dshcm-pending-row{min-width:0;}',
       '@media (max-width: 900px){.dshcm-page{padding:20px 18px 36px !important;}.dshcm-page-grid{grid-template-columns:1fr !important;}.dshcm-page-cards{grid-template-columns:1fr !important;}}',
-      '@media (max-width: 640px){.dshcm-page{padding:16px 14px 28px !important;}.dshcm-page-head{gap:10px;}.dshcm-page-head-right{flex:1 1 100% !important;margin-left:0 !important;}}',
+      '@media (max-width: 640px){.dshcm-page{padding:16px 14px 28px !important;}.dshcm-page-head{gap:10px;}.dshcm-page-head-right{flex:1 1 100% !important;margin-left:0 !important;}.dshcm-action-grid{grid-template-columns:1fr !important;}}',
       // Вкладки: как кнопки, hover и фокус — из общей системы плагина.
       '.dshcm-page-tabs{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;max-width:100%;}',
       '.dshcm-page-tab{flex:0 0 auto;min-width:0;}',
@@ -637,6 +792,10 @@ window.__ModuleLoader__.load({
     ].join('\n')
 
     let translate = (key) => key
+    let activeClientCtx = null
+    let activeLocaleNamespace = NS
+    let operationStatus = null
+    const operationStatusListeners = new Set()
 
     const numberText = (value) => {
       const number = Number(value)
@@ -764,6 +923,35 @@ window.__ModuleLoader__.load({
       return translate('errorNetwork', { message })
     }
 
+    /** Клиентский uiWorkspace необязателен для рендера: нужен только навигации. */
+    function uiWorkspaceService() {
+      try {
+        return activeClientCtx?.get?.('uiWorkspace') ?? activeClientCtx?.uiWorkspace ?? null
+      } catch {
+        return null
+      }
+    }
+
+    function openSessionById(sessionId) {
+      const ui = uiWorkspaceService()
+      if (ui === null || typeof ui.openSession !== 'function') throw new Error(translate('navUnavailable'))
+      ui.openSession(sessionId)
+    }
+
+    async function openAfterArchive(rotation) {
+      const ui = uiWorkspaceService()
+      if (ui === null) throw new Error(translate('navUnavailable'))
+      if (typeof rotation?.nextSessionId === 'string' && rotation.nextSessionId !== '') {
+        openSessionById(rotation.nextSessionId)
+        return
+      }
+      if (typeof ui.startSession === 'function') {
+        await ui.startSession(rotation?.workspaceId ?? undefined)
+        return
+      }
+      throw new Error(translate('navUnavailable'))
+    }
+
     function sessionLabel(session, t) {
       const title = typeof session.title === 'string' && session.title !== '' ? session.title : t('untitled')
       let date = ''
@@ -780,7 +968,7 @@ window.__ModuleLoader__.load({
     }
 
     /** Шапка страницы: квадрат с иконкой, заголовок, статус-чип и «Обновить». */
-    function PageHeader({ icon, title, subtitle, chipLabel, chipTone, refreshLabel, refreshTitle, onRefresh, open, onToggle }) {
+    function PageHeader({ icon, title, subtitle, chipLabel, chipTone, refreshLabel, refreshTitle, onRefresh, open, onToggle, disabled = false }) {
       return h(
         'div',
         { className: 'dshcm-page-head', style: UI.head },
@@ -808,6 +996,7 @@ window.__ModuleLoader__.load({
               style: UI.refresh,
               title: refreshTitle,
               'aria-label': refreshTitle,
+              disabled: disabled === true,
               onClick: onRefresh,
             },
             refreshLabel,
@@ -818,11 +1007,22 @@ window.__ModuleLoader__.load({
     }
 
     /** Карточка-секция: акцентная полоска, заголовок 14/600 и содержимое. */
-    function SectionCard({ title, children }) {
+    function SectionCard({ title, children, tone }) {
+      const danger = tone === 'danger'
+      const cardStyle = danger
+        ? {
+            ...UI.card,
+            border: '1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 42%, var(--dsw-alias-border-l2))',
+            background: 'color-mix(in srgb, var(--dsw-alias-state-error-primary) 4%, var(--dsw-alias-bg-layer-1))',
+          }
+        : UI.card
+      const barStyle = danger
+        ? { ...UI.bar, background: 'var(--dsw-alias-state-error-primary)' }
+        : UI.bar
       return h(
         'section',
-        { style: UI.card },
-        h('div', { style: UI.sectionHead }, h('span', { style: UI.bar }), h('h2', { style: UI.sectionTitle }, title)),
+        { style: cardStyle },
+        h('div', { style: UI.sectionHead }, h('span', { style: barStyle }), h('h2', { style: UI.sectionTitle }, title)),
         children,
       )
     }
@@ -876,6 +1076,82 @@ window.__ModuleLoader__.load({
           },
         },
         text,
+      )
+    }
+
+    /** Глобальный статус после ротации: остаётся видимым и на новой сессии. */
+    function publishOperationStatus(title, message) {
+      operationStatus = { title: String(title), message: String(message) }
+      for (const listener of operationStatusListeners) {
+        try { listener() } catch {}
+      }
+    }
+
+    function dismissOperationStatus() {
+      operationStatus = null
+      for (const listener of operationStatusListeners) {
+        try { listener() } catch {}
+      }
+    }
+
+    /**
+     * Живёт в shell.overlay вне страницы плагина. Новая сессия открывается
+     * сразу, поэтому обычная плашка внутри карточки dsh-compact исчезла бы
+     * вместе с ней. Этот статус остаётся до нажатия «Понятно».
+     */
+    function OperationStatusLayer() {
+      const [, forceRender] = React.useState(0)
+      React.useEffect(() => {
+        const sync = () => forceRender((value) => value + 1)
+        operationStatusListeners.add(sync)
+        return () => operationStatusListeners.delete(sync)
+      }, [])
+      const status = operationStatus
+      if (status === null) return null
+      return h(
+        'div',
+        {
+          role: 'status',
+          'aria-live': 'polite',
+          'data-dsh-compact-status': 'operation',
+          style: {
+            position: 'fixed',
+            right: 24,
+            bottom: 24,
+            zIndex: 9000,
+            boxSizing: 'border-box',
+            width: 'min(440px, calc(100vw - 32px))',
+            padding: 14,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 10,
+            borderRadius: 14,
+            border: '1px solid color-mix(in srgb, var(--dsw-alias-state-success-primary) 48%, var(--dsw-alias-border-l2))',
+            background: 'var(--dsw-alias-bg-layer-1)',
+            color: 'var(--dsw-alias-label-primary)',
+            boxShadow: '0 8px 28px color-mix(in srgb, var(--dsw-alias-label-primary) 16%, transparent)',
+          },
+        },
+        h(
+          'div',
+          { style: { display: 'flex', alignItems: 'flex-start', gap: 10, minWidth: 0 } },
+          h('span', { 'aria-hidden': true, style: { fontSize: 18, lineHeight: '20px', color: 'var(--dsw-alias-state-success-primary)' } }, '✓'),
+          h(
+            'div',
+            { style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0, flex: '1 1 auto' } },
+            h('strong', { style: { fontSize: 14, fontWeight: 600, lineHeight: 1.35 } }, status.title),
+            h('span', { style: { fontSize: 12.5, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', color: 'var(--dsw-alias-label-secondary)' } }, status.message),
+          ),
+        ),
+        h(
+          'div',
+          { style: { display: 'flex', justifyContent: 'flex-end' } },
+          h(
+            'button',
+            { type: 'button', className: 'dshcm-page-button', style: UI.secondary, onClick: dismissOperationStatus },
+            translate('statusDismiss'),
+          ),
+        ),
       )
     }
 
@@ -956,6 +1232,9 @@ window.__ModuleLoader__.load({
       const [exportBusy, setExportBusy] = React.useState(false)
       const [diskReport, setDiskReport] = React.useState(null)
       const [diskBusy, setDiskBusy] = React.useState(false)
+      const [chooserOpen, setChooserOpen] = React.useState(false)
+      const [confirmDelete, setConfirmDelete] = React.useState(false)
+      const [retryDeleteId, setRetryDeleteId] = React.useState('')
 
       React.useEffect(() => {
         if (!open || state !== null) return undefined
@@ -990,14 +1269,62 @@ window.__ModuleLoader__.load({
       const maxBudget = Number(state?.settings?.maxBudget) || 200000
       const selected = sessions.find((session) => session.id === selectedId)
       const journalPath = typeof selected?.path === 'string' ? selected.path : ''
+      const anyBusy = loading || busy || digestBusy || exportBusy || diskBusy
 
-      const compress = async () => {
+      const deleteOnly = async (sessionId) => {
+        if (busy) return
+        setBusy(true)
+        setError('')
+        try {
+          const outcome = await post(DELETE_PATH, {
+            sessionId,
+            confirm: 'delete',
+            deleteFiles: false,
+          })
+          const overall = typeof outcome?.overall === 'string' ? outcome.overall : ''
+          if (overall === 'done') {
+            setRetryDeleteId('')
+            setNotice(t('deleteDone'))
+            setResult(null)
+            setState(null)
+            setConfirmDelete(false)
+            setChooserOpen(false)
+          } else {
+            const layers = outcome?.layers !== null && typeof outcome?.layers === 'object' ? outcome.layers : {}
+            const pending = Object.entries(layers)
+              .filter(([, layer]) => layer?.status !== undefined && layer.status !== 'done')
+              .map(([name, layer]) => `${name}: ${layer?.error ?? layer?.status}`)
+              .join('; ')
+            const message = String(outcome?.message ?? (pending || overall || t('deletePartial', { message: outcome?.code ?? 'unknown' })))
+            setRetryDeleteId(sessionId)
+            setError(t('deletePartial', { message }))
+            setConfirmDelete(false)
+            setChooserOpen(false)
+          }
+        } catch (caught) {
+          setRetryDeleteId(sessionId)
+          setError(t('deleteUnavailable', { message: describeError(caught) }))
+          setConfirmDelete(false)
+          setChooserOpen(false)
+        } finally {
+          setBusy(false)
+        }
+      }
+
+      /**
+       * Один запрос к host: выжимка+файлы и ротация. Удаление — только после
+       * успешного ответа host, через штатный /api/session-delete/delete
+       * плагина dsh-sessions (он владеет tombstone и облачной очисткой).
+       */
+      const runAction = async (action) => {
         if (busy) return
         setBusy(true)
         setError('')
         setNotice('')
+        setResult(null)
         try {
-          const payload = await post(PREVIEW_PATH, {
+          const payload = await post(ACTION_PATH, {
+            action,
             sessionId: selectedId,
             budget: Number(budget) || DEFAULT_BUDGET,
             save: true,
@@ -1006,8 +1333,43 @@ window.__ModuleLoader__.load({
             throw new Error(typeof payload?.message === 'string' ? payload.message : t('errorPreview'))
           }
           setResult(payload)
+          setConfirmDelete(false)
+          setChooserOpen(false)
           const savedFiles = Array.isArray(payload.files) ? payload.files : []
-          if (savedFiles.length > 0) {
+          const savedNames = savedFiles.map((file) => file.name).join(' · ')
+          if (action === 'new') {
+            const rotation = payload.rotation ?? {}
+            const message = t('newDone', {
+              title: String(rotation.newSessionTitle ?? ''),
+              chars: numberText(rotation.handoffChars ?? rotation.summaryChars ?? 0),
+              files: savedNames || String(payload.savedPath ?? ''),
+            })
+            setNotice(`${t('transferDoneTitle')}: ${message}`)
+            publishOperationStatus(t('transferDoneTitle'), message)
+            setState(null)
+            try {
+              openSessionById(String(rotation.newSessionId ?? ''))
+            } catch {
+              setError(t('newOpenFailed'))
+            }
+          } else if (action === 'archive') {
+            const message = t('archiveDone', { title: String(payload.rotation?.archiveTitle ?? '') })
+            setNotice(message)
+            publishOperationStatus(t('archiveDoneTitle'), message)
+            setState(null)
+            setResult(null)
+            try {
+              await openAfterArchive(payload.rotation)
+            } catch (error) {
+              setError(error instanceof Error ? error.message : t('navUnavailable'))
+            }
+          } else if (action === 'delete') {
+            // Файлы уже на диске. Удаляем только после отдельного подтверждения
+            // пользователя, следующим действием, а не в этом же запросе.
+            if (savedFiles.length > 0) setNotice(t('savedFiles', { files: savedNames }))
+            setConfirmDelete(true)
+            setChooserOpen(true)
+          } else if (savedFiles.length > 0) {
             setNotice(t('savedFiles', { files: savedFiles.map((file) => file.name).join(' · ') }))
           } else if (typeof payload.savedPath === 'string' && payload.savedPath !== '') {
             setNotice(t('savedTo', { path: payload.savedPath }))
@@ -1163,6 +1525,16 @@ window.__ModuleLoader__.load({
         setError('')
       }
 
+      /** Ручной ввод и быстрые кнопки бюджета ведут себя одинаково. */
+      const changeBudget = (value) => {
+        setBudget(String(value))
+        setResult(null)
+        setNotice('')
+        setError('')
+        setConfirmDelete(false)
+        setChooserOpen(false)
+      }
+
       const sessionOptions = sessions.map((session) => h(
         'option',
         { key: session.id, value: session.id },
@@ -1177,6 +1549,7 @@ window.__ModuleLoader__.load({
           value: selectedId,
           title: t('sessionTitle'),
           'aria-label': t('sessionLabel'),
+          disabled: anyBusy,
           onChange: (event) => chooseSession(event.target.value),
         },
         ...sessionOptions,
@@ -1270,12 +1643,11 @@ window.__ModuleLoader__.load({
             onRefresh: refresh,
             open,
             onToggle: bare ? undefined : toggleOpen,
+            disabled: anyBusy,
           })
 
-      /** Вкладки-страницы плагина: «Сжатие», «Дайджест», «Экспорт», «Диск».
-       *  «Экспорт» — второстепенная страница: на «Сжатии» она открывается из
-       *  «Дополнительно», а на самой странице экспорта вкладка снова видна. */
-      const visibleTabs = tab === 'export' ? TABS : TABS.filter((entry) => entry.key !== 'export')
+      /** Все четыре раздела равноправны и всегда видны в одном ряду. */
+      const visibleTabs = TABS
       const tabBar = h(
         'div',
         { className: 'dshcm-page-tabs', style: UI.tabs, role: 'tablist', 'aria-label': t('tabsLabel') },
@@ -1287,6 +1659,7 @@ window.__ModuleLoader__.load({
             role: 'tab',
             'aria-selected': tab === entry.key ? 'true' : 'false',
             title: t(entry.titleKey),
+            disabled: anyBusy,
             className: tab === entry.key ? 'dshcm-page-tab dshcm-page-tab-active' : 'dshcm-page-tab',
             style: tab === entry.key ? UI.tabActive : UI.tab,
             'data-dsh-compact-tab': entry.key,
@@ -1297,101 +1670,295 @@ window.__ModuleLoader__.load({
         )),
       )
 
-      /** Карточки страницы «Сжатие»: сессия, предпросмотр выжимки и «Дополнительно». */
-      const compressCards = [
-        h(
-          SectionCard,
-          { key: 'params', title: t('settingsLabel') },
-          loading ? h('span', { style: UI.hint }, t('loading')) : null,
-          state !== null && state.zstd === false ? h(Alert, { tone: 'warn', text: t('noZstd') }) : null,
-          h(
-            'div',
-            { className: 'dshcm-page-grid', style: UI.grid },
-            h(
+      const pendingHandoffs = Array.isArray(state?.pendingHandoffs) ? state.pendingHandoffs : []
+      const pendingCard = pendingHandoffs.length === 0
+        ? null
+        : h(
+            SectionCard,
+            { key: 'pending-handoffs', title: t('pendingTitle') },
+            h('p', { style: UI.paragraph }, t('pendingHint')),
+            ...pendingHandoffs.map((item) => h(
               'div',
-              { style: UI.field },
-              h('span', { style: UI.label }, t('sessionLabel')),
-              !loading && sessions.length === 0
-                ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') })
-                : sessionSelect,
-            ),
-          ),
-        ),
+              {
+                key: `pending-${item.sessionId}-${item.messageId}`,
+                className: 'dshcm-pending-row',
+                style: UI.pendingRow,
+              },
+              h(
+                'div',
+                { style: UI.pendingMain },
+                h('span', { style: UI.pendingTitle }, String(item.title ?? item.targetTitle ?? t('untitled'))),
+                h('span', { style: UI.pendingState }, t('pendingState')),
+                h('span', { style: UI.hint }, t('pendingMeta', {
+                  chars: numberText(item.textChars ?? 0),
+                  source: String(item.sourceTitle || item.sourceSessionId || ''),
+                })),
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'dshcm-page-button',
+                  style: UI.secondary,
+                  disabled: anyBusy,
+                  onClick: () => {
+                    try {
+                      openSessionById(String(item.sessionId ?? ''))
+                    } catch {
+                      setError(t('pendingOpenFailed'))
+                    }
+                  },
+                },
+                t('pendingOpen'),
+              ),
+            )),
+          )
+
+      const actionOption = (action, labelKey, hintKey, style, danger = false) => h(
+        'div',
+        {
+          key: `action-option-${action}`,
+          className: 'dshcm-action-option',
+          style: danger ? { ...UI.actionOption, ...UI.actionOptionDanger } : UI.actionOption,
+        },
         h(
-          SectionCard,
-          { key: 'result', title: t('resultLabel') },
+          'button',
+          {
+            type: 'button',
+            className: action === 'compress' ? 'dshcm-page-primary' : 'dshcm-page-button',
+            style,
+            'data-dsh-compact-action': action,
+            disabled: anyBusy,
+            title: t(hintKey),
+            onClick: () => void runAction(action),
+          },
+          t(labelKey),
+        ),
+        h('span', { style: UI.hint }, t(hintKey)),
+      )
+
+      const actionChoices = [
+        ['compress', 'actionCompress', 'actionCompressHint', UI.primary, false],
+        ['archive', 'actionArchive', 'actionArchiveHint', UI.secondary, false],
+        ['new', 'actionNew', 'actionNewHint', UI.secondary, false],
+        ['delete', 'actionDelete', 'actionDeleteHint', { ...UI.secondary, color: 'var(--dsw-alias-state-error-primary)' }, true],
+      ]
+      const visibleActionChoices = selected?.archived === true
+        ? actionChoices.filter(([action]) => action === 'compress' || action === 'delete')
+        : actionChoices
+
+      const actionPanel = chooserOpen === false
+        ? null
+        : h(
+            SectionCard,
+            {
+              key: 'action-chooser',
+              title: confirmDelete ? t('actionConfirmDeleteTitle') : t('actionTitle'),
+              tone: confirmDelete ? 'danger' : undefined,
+            },
+            confirmDelete
+              ? [
+                  h('p', { style: UI.paragraph }, t('actionConfirmDeleteText', { title: String(selected?.title ?? t('untitled')) })),
+                  h(
+                    'div',
+                    { className: 'dshcm-page-actions', style: UI.actions },
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dshcm-page-button',
+                        style: { ...UI.secondary, color: 'var(--dsw-alias-state-error-primary)' },
+                        disabled: anyBusy,
+                        onClick: () => void deleteOnly(String(selectedId)),
+                      },
+                      busy ? t('actionRunning') : t('actionDeleteConfirm'),
+                    ),
+                    h(
+                      'button',
+                      { type: 'button', className: 'dshcm-page-button', style: UI.secondary, disabled: anyBusy, onClick: () => setConfirmDelete(false) },
+                      t('actionCancel'),
+                    ),
+                  ),
+                ]
+              : [
+                  selected?.archived === true ? h(Alert, { tone: 'warn', text: t('archivedActionsHint') }) : null,
+                  h(
+                    'div',
+                    { style: { ...UI.actions, alignItems: 'flex-start', justifyContent: 'space-between' } },
+                    h('p', { style: { ...UI.paragraph, margin: 0, flex: '1 1 340px' } }, t('actionIntro')),
+                    h(
+                      'button',
+                      { type: 'button', className: 'dshcm-page-button', style: UI.secondary, disabled: anyBusy, onClick: () => setChooserOpen(false) },
+                      t('actionCancel'),
+                    ),
+                  ),
+                  h(
+                    'div',
+                    { className: 'dshcm-action-grid', style: UI.actionGrid },
+                    ...visibleActionChoices.map(([action, labelKey, hintKey, style, danger]) => actionOption(action, labelKey, hintKey, style, danger)),
+                  ),
+                ],
+          )
+
+      const unfinishedAlerts = Array.isArray(state?.unfinishedHandoffs) && state.unfinishedHandoffs.length > 0
+        ? state.unfinishedHandoffs.map((record) => h(Alert, {
+            key: `unfinished-${record.id}`,
+            tone: 'warn',
+            text: t('unfinishedTitle', { title: String(record.targetTitle ?? record.sourceTitle ?? '') }),
+          }))
+        : []
+
+      const selectedDate = selected !== undefined && Number(selected.createdAt) > 0
+        ? new Date(Number(selected.createdAt)).toLocaleDateString()
+        : ''
+      const selectedFacts = selected === undefined ? [] : [
+        ...(selectedDate === '' ? [] : [{ key: 'created', text: t('sessionCreated', { date: selectedDate }) }]),
+        ...(Number(selected.sizeBytes) > 0 ? [{ key: 'size', text: t('sessionSize', { size: sizeText(selected.sizeBytes) }) }] : []),
+        ...(Number(selected.eventCount) > 0 ? [{ key: 'events', text: t('sessionEvents', { count: countText(selected.eventCount) }) }] : []),
+        ...(selected.archived === true ? [{ key: 'archived', text: t('sessionArchived'), tone: 'warn' }] : []),
+      ]
+      const budgetPresets = [3000, 10_000, 25_000, 100_000]
+
+      /**
+       * Главный рабочий экран: один широкий блок «сессия + бюджет + запуск».
+       * Выбор действия и результат появляются только когда они действительно
+       * нужны, поэтому до начала работы страница не пустует наполовину.
+       */
+      const setupCard = h(
+        SectionCard,
+        { key: 'params', title: t('settingsLabel') },
+        loading ? h('span', { style: UI.hint }, t('loading')) : null,
+        state !== null && state.zstd === false ? h(Alert, { tone: 'warn', text: t('noZstd') }) : null,
+        h(
+          'div',
+          { className: 'dshcm-page-grid', style: UI.grid },
           h(
             'div',
-            { className: 'dshcm-page-actions' },
-            h(
-              'button',
-              {
-                className: 'dshcm-page-primary',
-                style: UI.primary,
-                onClick: () => void compress(),
-                disabled: busy || sessions.length === 0,
-                title: t('compressTitle'),
-              },
-              busy ? t('compressing') : t('compress'),
-            ),
-            result === null
+            { style: UI.field },
+            h('span', { style: UI.label }, t('sessionLabel')),
+            !loading && sessions.length === 0
+              ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') })
+              : sessionSelect,
+            selectedFacts.length === 0
               ? null
               : h(
-                  'button',
-                  { className: 'dshcm-page-button', style: UI.secondary, onClick: () => void copy(), title: t('copyTitle') },
-                  t('copy'),
+                  'div',
+                  { className: 'dshcm-page-meta', style: UI.meta },
+                  ...selectedFacts.map((fact) => h(
+                    'span',
+                    {
+                      key: fact.key,
+                      style: fact.tone === 'warn' ? { ...UI.metaItem, ...UI.metaArchived } : UI.metaItem,
+                      'data-dsh-compact-fact': fact.key,
+                    },
+                    fact.text,
+                  )),
                 ),
           ),
-          counters,
-          h('pre', { style: UI.pre }, result === null ? t('resultEmpty') : String(result.markdown ?? '')),
+          h(
+            'div',
+            { style: UI.field },
+            h('span', { style: UI.label }, t('budgetLabel')),
+            h('input', {
+              className: 'dshcm-page-field',
+              style: UI.input,
+              type: 'number',
+              min: minBudget,
+              max: maxBudget,
+              step: 500,
+              value: budget,
+              title: t('budgetTitle'),
+              'aria-label': t('budgetLabel'),
+              disabled: anyBusy,
+              onChange: (event) => changeBudget(event.target.value),
+            }),
+            h(
+              'div',
+              { style: UI.presets, 'aria-label': t('budgetPresetsLabel'), role: 'group' },
+              ...budgetPresets.map((preset) => {
+                const activePreset = Number(budget) === preset
+                return h(
+                  'button',
+                  {
+                    key: `budget-${preset}`,
+                    type: 'button',
+                    className: 'dshcm-page-button',
+                    style: activePreset ? UI.presetActive : UI.preset,
+                    'aria-pressed': activePreset ? 'true' : 'false',
+                    'data-dsh-compact-budget': String(preset),
+                    disabled: anyBusy,
+                    onClick: () => changeBudget(preset),
+                  },
+                  countText(preset),
+                )
+              }),
+            ),
+            h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
+          ),
         ),
-      ]
+        h(
+          'div',
+          { className: 'dshcm-page-actions', style: { ...UI.actions, justifyContent: 'space-between' } },
+          h('span', { style: { ...UI.hint, flex: '1 1 220px' } }, t('compressFoot')),
+          h(
+            'button',
+            {
+              className: 'dshcm-page-primary',
+              style: UI.primary,
+              onClick: () => {
+                setError('')
+                setNotice('')
+                setRetryDeleteId('')
+                setConfirmDelete(false)
+                setChooserOpen((value) => !value)
+              },
+              disabled: busy || sessions.length === 0,
+              title: t('compressTitle'),
+            },
+            busy ? t('compressing') : t('compress'),
+          ),
+        ),
+      )
 
-      /** «Дополнительно» на «Сжатии»: формат выжимки и служебные детали. */
+      const resultCard = result === null && retryDeleteId === ''
+        ? null
+        : h(
+            SectionCard,
+            { key: 'result', title: t('resultLabel') },
+            h(
+              'div',
+              { className: 'dshcm-page-actions' },
+              result === null
+                ? null
+                : h(
+                    'button',
+                    { className: 'dshcm-page-button', style: UI.secondary, onClick: () => void copy(), title: t('copyTitle') },
+                    t('copy'),
+                  ),
+              retryDeleteId === ''
+                ? null
+                : h(
+                    'button',
+                    {
+                      className: 'dshcm-page-button',
+                      style: { ...UI.secondary, color: 'var(--dsw-alias-state-error-primary)' },
+                      disabled: anyBusy,
+                      onClick: () => void deleteOnly(retryDeleteId),
+                    },
+                    t('deleteRetry'),
+                  ),
+            ),
+            counters,
+            h('pre', { style: UI.pre }, result === null ? t('resultEmpty') : String(result.markdown ?? '')),
+          )
+
+      /** «Дополнительно» на «Сжатии»: только технические детали. */
       const compressAdvanced = h(
         Accordion,
         { title: t('advancedTitle') },
         h('p', { style: UI.paragraph }, t('advancedHint')),
-        h(
-          'div',
-          { style: UI.field },
-          h('span', { style: UI.label }, t('budgetLabel')),
-          h('input', {
-            className: 'dshcm-page-field',
-            style: UI.input,
-            type: 'number',
-            min: minBudget,
-            max: maxBudget,
-            step: 500,
-            value: budget,
-            title: t('budgetTitle'),
-            'aria-label': t('budgetLabel'),
-            onChange: (event) => setBudget(event.target.value),
-          }),
-          h('span', { style: UI.paragraph }, t('budgetHint', { min: numberText(minBudget), max: numberText(maxBudget) })),
-        ),
         h('p', { style: UI.paragraph, 'data-dsh-compact-autosave': 'true' }, t('autoSaveHint')),
         journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
-        h('p', { style: UI.paragraph }, t('hintExport')),
-        h(
-          'div',
-          { className: 'dshcm-page-actions' },
-          h(
-            'button',
-            {
-              type: 'button',
-              role: 'tab',
-              'aria-selected': 'false',
-              className: 'dshcm-page-tab',
-              style: UI.tab,
-              'data-dsh-compact-tab': 'export',
-              title: t('tabExportTitle'),
-              onClick: () => selectTab('export'),
-            },
-            h('span', { 'aria-hidden': true, style: { fontSize: 14, lineHeight: 1 } }, '📄'),
-            t('tabExport'),
-          ),
-        ),
       )
 
       /** Карточки страницы «Дайджест»: период и готовый Markdown. */
@@ -1441,11 +2008,12 @@ window.__ModuleLoader__.load({
               {
                 key: period.key,
                 type: 'button',
-                className: digestPeriod === period.key ? 'dshcm-page-primary' : 'dshcm-page-button',
+                className: 'dshcm-page-button',
                 style: digestPeriod === period.key
-                  ? { ...UI.primary, height: 32, padding: '0 12px' }
+                  ? { ...UI.presetActive, padding: '0 12px' }
                   : { ...UI.secondary, height: 32, padding: '0 12px' },
                 'aria-pressed': digestPeriod === period.key ? 'true' : 'false',
+                disabled: anyBusy,
                 'data-dsh-compact-period': period.key,
                 title: t(period.titleKey),
                 onClick: () => {
@@ -1469,7 +2037,7 @@ window.__ModuleLoader__.load({
               digestBusy ? t('digestBuilding') : t('digestBuild'),
             ),
           ),
-          h('span', { style: UI.paragraph }, t(spendAvailable ? 'digestSource' : 'digestSourceUnavailable')),
+          spendAvailable ? null : h('span', { style: UI.paragraph }, t('digestSourceUnavailable')),
           h(
             'ul',
             { style: UI.list, 'data-dsh-digest-sources': 'list' },
@@ -1514,7 +2082,6 @@ window.__ModuleLoader__.load({
             { style: UI.field },
             h('span', { style: UI.label }, t('sessionLabel')),
             sessions.length === 0 ? h(EmptyState, { icon: '📭', text: t('sessionsEmpty'), hint: t('sessionsEmptyHint') }) : sessionSelect,
-            journalPath === '' ? null : h('span', { style: UI.hint }, t('journal', { path: journalPath })),
           ),
           h(
             'div',
@@ -1711,7 +2278,15 @@ window.__ModuleLoader__.load({
                 diskAreaCards[2],
               ]
             : [
-                h('div', { key: 'compress-grid', className: 'dshcm-page-cards', style: UI.cardsGrid }, ...compressCards),
+                h(
+                  'div',
+                  { key: 'compress-stack', className: 'dshcm-page-stack', style: UI.stack },
+                  pendingCard,
+                  ...unfinishedAlerts,
+                  setupCard,
+                  actionPanel,
+                  resultCard,
+                ),
                 compressAdvanced,
               ]
 
@@ -1860,8 +2435,27 @@ window.__ModuleLoader__.load({
     }
 
     function apply(ctx) {
-      ctx.locale.register(NS, { en, ru })
-      translate = ctx.locale.bind(NS)
+      activeClientCtx = ctx
+      const registerLocale = () => {
+        try {
+          activeLocaleNamespace = NS
+          return ctx.locale.register(NS, { en, ru })
+        } catch (error) {
+          // HMR заменяет модуль поверх прежнего экземпляра. Словарь старой
+          // версии (до появления owned-effect) мог остаться навсегда: у
+          // LocaleRuntime нет публичного unregister. Тогда эта версия берёт
+          // собственное временное пространство имён, чтобы новые ключи не
+          // отображались сырыми до перезапуска приложения. Обычный путь и
+          // последующие HMR-выгрузки остаются на каноническом NS.
+          if (!String(error?.message ?? error).includes(`locale namespace "${NS}" already has locale`)) throw error
+          const fallback = `${NS}-hmr-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+          activeLocaleNamespace = fallback
+          return ctx.locale.register(fallback, { en, ru })
+        }
+      }
+      if (typeof ctx.effect === 'function') ctx.effect(registerLocale, 'dsh-compact: locale dictionaries')
+      else registerLocale()
+      translate = ctx.locale.bind(activeLocaleNamespace)
 
       // Панель в левом меню: main — всегда, строка sidebar — только если закреплена.
       registerPanels(ctx)
@@ -1881,10 +2475,25 @@ window.__ModuleLoader__.load({
       } catch (error) {
         console.error('[dsh-compact] секция страницы недоступна:', error)
       }
+
+      try {
+        ctx.slots.inject('shell.overlay', () =>
+          ctx.slots.register(
+            {
+              name: 'shell.overlay',
+              id: 'dsh-compact.operation-status',
+              order: 75,
+            },
+            OperationStatusLayer,
+          ))
+      } catch (error) {
+        // Статус в панели и список переносов продолжат работать и без overlay.
+        console.error('[dsh-compact] глобальный статус недоступен:', error)
+      }
     }
 
     exports.apply = apply
-    exports.inject = ['slots', 'locale']
+    exports.inject = ['slots', 'locale', 'uiWorkspace']
     exports.NS = NS
     return module.exports
   },

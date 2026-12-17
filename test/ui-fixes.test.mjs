@@ -192,3 +192,39 @@ test('словари: новые ключи ошибок есть в en и ru', 
     assert.ok(dictionaries.ru[key].length > 0, `ru.${key}`)
   }
 })
+
+test('изменение бюджета сбрасывает старую выжимку, ошибку и уведомление', () => {
+  const view = render({
+    4: '6000',
+    6: { markdown: '# Старая выжимка', before: 1000, after: 100 },
+    8: 'старая ошибка',
+    9: 'старое уведомление',
+  })
+  const budget = view.nodes.find((node) => node.type === 'input' && node.props?.type === 'number')
+  assert.ok(budget, 'поле бюджета на месте')
+  budget.props.onChange({ target: { value: '8000' } })
+  assert.equal(view.cells[4].value, '8000', 'новый бюджет введён')
+  assert.equal(view.cells[6].value, null, 'старый предпросмотр очищен')
+  assert.equal(view.cells[8].value, '', 'старая ошибка очищена')
+  assert.equal(view.cells[9].value, '', 'старое уведомление очищено')
+})
+
+test('во время запроса параметры, вкладки и обновление заблокированы', () => {
+  const compress = render({ 7: true, 6: { markdown: '# Старая выжимка', before: 1000, after: 100 } })
+  assert.equal(compress.nodes.find((node) => node.type === 'select').props.disabled, true, 'сессия заблокирована во время сжатия')
+  const budget = compress.nodes.find((node) => node.type === 'input' && node.props?.type === 'number')
+  assert.equal(budget.props.disabled, true, 'бюджет заблокирован во время сжатия')
+  const compressTabs = compress.nodes.filter((node) => node.props?.['data-dsh-compact-tab'] !== undefined)
+  assert.equal(compressTabs.length, 4, 'вкладки и ссылка «Экспорт» на месте')
+  assert.ok(compressTabs.every((node) => node.props.disabled === true), 'вкладки заблокированы во время сжатия')
+  const refresh = compress.nodes.find((node) => node.type === 'button' && String(node.props?.className ?? '').includes('dshcm-page-refresh'))
+  assert.equal(refresh.props.disabled, true, 'обновление заблокировано во время сжатия')
+
+  const digest = render({ 10: 'digest', 13: true })
+  const periods = digest.nodes.filter((node) => node.props?.['data-dsh-compact-period'] !== undefined)
+  assert.equal(periods.length, 3, 'три периода дайджеста')
+  assert.ok(periods.every((node) => node.props.disabled === true), 'периоды заблокированы во время сборки дайджеста')
+
+  const exported = render({ 10: 'export', 15: true })
+  assert.equal(exported.nodes.find((node) => node.type === 'select').props.disabled, true, 'сессия заблокирована во время экспорта')
+})
